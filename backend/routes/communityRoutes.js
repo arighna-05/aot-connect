@@ -16,6 +16,7 @@ router.get("/", async (req, res) => {
 // Join a community
 router.post("/join", async (req, res) => {
   const { userId, communityId } = req.body;
+  if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
   try {
     const exists = await db.query("SELECT 1 FROM community_members WHERE user_id = $1 AND community_id = $2", [userId, communityId]);
     if (exists.rows.length === 0) {
@@ -36,6 +37,7 @@ router.post("/join", async (req, res) => {
 // Leave a community
 router.post("/leave", async (req, res) => {
     const { userId, communityId } = req.body;
+    if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
     try {
         const result = await db.query("DELETE FROM community_members WHERE user_id = $1 AND community_id = $2", [userId, communityId]);
         if (result.rowCount > 0) {
