@@ -19,8 +19,17 @@ interface DirectMessagesProps {
 // Simple highlighter component
 const Highlight = ({ text, highlight }: { text: string, highlight: string }) => {
   if (!highlight.trim()) return <>{text}</>;
-  const escaped = highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\  const parts = text.split(new RegExp(`(${highlight})`, 'gi'));');
-  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+  const parts: string[] = [];
+  const lowerText = text.toLowerCase();
+  const needle = highlight.toLowerCase();
+  let cursor = 0;
+  while (cursor < text.length) {
+    const found = lowerText.indexOf(needle, cursor);
+    if (found === -1) { parts.push(text.slice(cursor)); break; }
+    if (found > cursor) parts.push(text.slice(cursor, found));
+    parts.push(text.slice(found, found + needle.length));
+    cursor = found + needle.length;
+  }
   return (
     <>
       {parts.map((part, i) => 
