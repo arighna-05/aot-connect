@@ -303,7 +303,7 @@ export default function Communities({ user }: CommunitiesProps) {
 
   // --- COMMUNITY PAGE VIEW ---
   if (activeCommunity) {
-      const isMember = user.joinedCommunityIds?.includes(activeCommunity.id) || false;
+      const isMember = joinedIds.includes(activeCommunity.id) || false;
       const isRestricted = activeCommunity.type === 'RESTRICTED_YEAR';
       const isCommon = activeCommunity.type === 'COMMON';
       const isPublicDept = activeCommunity.type === 'PUBLIC_DEPT';
@@ -773,8 +773,8 @@ export default function Communities({ user }: CommunitiesProps) {
                              <CommunityCard 
                                 key={c.id} 
                                 c={c} 
-                                isMember={user.joinedCommunityIds?.includes(c.id) || false}
-                                onAction={() => user.joinedCommunityIds?.includes(c.id) ? navigateToCommunity(c) : handleJoin(c.id)}
+                                isMember={joinedIds.includes(c.id) || false}
+                                onAction={() => joinedIds.includes(c.id) ? navigateToCommunity(c) : handleJoin(c.id)}
                                 onCardClick={() => navigateToCommunity(c)}
                              />
                         ))}
