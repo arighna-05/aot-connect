@@ -44,45 +44,21 @@ export const login = async (data: any) => {
 };
 
 export const logout = async () => {
-  try {
-    await auth.signOut();
+  try { await auth.signOut(); }
+  catch (error: any) { console.warn("Firebase sign-out unavailable", error); }
+  finally {
     localStorage.removeItem("aot_token");
     localStorage.removeItem("aot_current_user");
-  } catch (error: any) {
-    console.error("Logout failed", error);
   }
 };
 
 // USERS
 export const getStudentDirectory = () => apiRequest("/users");
 export const getUserProfile = (id: string) => apiRequest(`/users/${id}`);
-export const updateUserProfile = async (id: string, data: Partial<User>) => {
-  try {
-    const userRef = doc(db, "users", id);
-    await setDoc(userRef, data, { merge: true });
-    
-    // Optionally also call backend if it exists
-    try {
-      await apiRequest(`/users/${id}`, "PUT", data);
-    } catch (e) {
-      console.warn("Backend profile update failed, but Firestore succeeded", e);
-    }
+export const updateUserProfile = (id: string, data: Partial<User>) =>
+  apiRequest(`/users/${encodeURIComponent(id)}`, "PUT", data);
 
-    return { success: true };
-  } catch (error: any) {
-    throw new Error(error.message || "Failed to update profile");
-  }
-};
-
-export const getAllUsers = async () => {
-  try {
-    const { collection, getDocs } = await import("firebase/firestore");
-    const querySnapshot = await getDocs(collection(db, "users"));
-    return querySnapshot.docs.map(doc => doc.data() as User);
-  } catch (error: any) {
-    throw new Error(error.message || "Failed to fetch users");
-  }
-};
+export const getAllUsers = getStudentDirectory;
 
 // POSTS
 export const deletePostRemote = (postId: string) => apiRequest(`/posts/${encodeURIComponent(postId)}`, "DELETE");
