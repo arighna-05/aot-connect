@@ -8,6 +8,7 @@ const userRoutes = require("./routes/userRoutes");
 const postRoutes = require("./routes/postRoutes");
 const communityRoutes = require("./routes/communityRoutes");
 const chatRoutes = require("./routes/chatRoutes");
+const { authenticate } = require("./middleware/auth");
 
 const app = express();
 const server = http.createServer(app);
@@ -47,10 +48,10 @@ app.get("/", (req, res) => {
 
 // Routes
 app.use("/auth", authRoutes);
-app.use("/users", userRoutes);
-app.use("/posts", postRoutes);
-app.use("/communities", communityRoutes);
-app.use("/chats", chatRoutes);
+app.use("/users", authenticate, userRoutes);
+app.use("/posts", authenticate, postRoutes);
+app.use("/communities", authenticate, communityRoutes);
+app.use("/chats", authenticate, chatRoutes);
 
 
 const PORT = process.env.PORT || 5001;
