@@ -17,6 +17,7 @@ router.get("/:id", async (req, res) => {
 // Update profile
 router.put("/:id", async (req, res) => {
   const { fullName, bio, interests, department, year, avatarUrl, pronouns } = req.body;
+  if (req.user.id !== req.params.id) return res.status(403).json({ error: "Forbidden" });
   try {
     const result = await db.query(
       `UPDATE users 
@@ -60,6 +61,7 @@ router.get("/:id/network", async (req, res) => {
 router.post("/:id/follow", async (req, res) => {
   const { id } = req.params; // Target user to follow
   const { userId } = req.body; // Current user
+  if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
   try {
     const exists = await db.query(
       "SELECT 1 FROM follows WHERE follower_id = $1 AND following_id = $2",
