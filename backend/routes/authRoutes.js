@@ -4,36 +4,75 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../db");
 const { randomUUID } = require("crypto");
+const { normalizeEmail, validCollegeEmail, sendCode, matchesCode } = require("../services/verification");
+
+// Send a one-time verification code to an approved college email address.
+router.post("/request-verification", async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  if (!validCollegeEmail(email)) return res.status(400).json({ error: "Use your official college email address" });
+  try {
+    const exists = await db.query("SELECT 1 FROM users WHERE LOWER(email) = $1", [email]);
+    if (exists.rows.length) return res.status(409).json({ error: "Email is already registered" });
+    const result = await sendCode(email);
+    if (result.throttled) return res.status(429).json({ error: "Wait 60 seconds before requesting another code" });
+    res.json({ message: "Verification code sent. Check your college inbox." });
+  } catch (error) {
+    console.error("Verification delivery failed:", error.message);
+    res.status(503).json({ error: "Verification email unavailable. Please try again later." });
+  }
+});
 
 // Register
 router.post("/register", async (req, res) => {
-  const { email, username, fullName, password, department, year } = req.body;
+  const { username, fullName, password, department, year, verificationCode } = req.body;
+  const email = normalizeEmail(req.body.email);
 
   if (!email || !password || !username || !fullName) {
     return res.status(400).send("Missing required fields");
   }
 
   // Validate email domain
-  if (!email.endsWith("@aot.edu.in") && email !== "admin@aot.edu.in") {
+  if (!validCollegeEmail(email)) {
     return res.status(400).send("Invalid email domain. Must be @aot.edu.in");
   }
 
+  if (typeof password !== "string" || password.length < 8 || typeof username !== "string" || !/^[a-zA-Z0-9_]{3,30}$/.test(username) || typeof fullName !== "string" || !fullName.trim() || !/^\\d{6}$/.test(verificationCode || "")) {
+    return res.status(400).json({ error: "Invalid registration details or verification code" });
+  }
+  const client = await db.pool.connect();
   try {
-    const userExists = await db.query("SELECT * FROM users WHERE email = $1 OR username = $2", [email, username]);
+    await client.query("BEGIN");
+    const verification = await client.query("SELECT * FROM email_verification_codes WHERE email = $1 FOR UPDATE", [email]);
+    const entry = verification.rows[0];
+    if (!entry || entry.attempts >= 5 || new Date(entry.expires_at).getTime() <= Date.now()) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Verification code expired or too many attempts" });
+    }
+    if (!matchesCode(email, verificationCode, entry.code_hash)) {
+      await client.query("UPDATE email_verification_codes SET attempts = attempts + 1 WHERE email = $1", [email]);
+      await client.query("COMMIT");
+      return res.status(400).json({ error: "Incorrect verification code" });
+    }
+    const userExists = await client.query("SELECT * FROM users WHERE email = $1 OR username = $2", [email, username]);
     if (userExists.rows.length > 0) {
+      await client.query("ROLLBACK");
       return res.status(400).send("Email or username already exists");
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const userId = "u-" + randomUUID();
 
-    const newUser = await db.query(
+    const newUser = await client.query(
       `INSERT INTO users (id, email, username, full_name, password_hash, role, department, year) 
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
       [userId, email, username, fullName, hashedPassword, 'STUDENT', department, year]
     );
 
+    await client.query("UPDATE users SET is_verified = TRUE WHERE id = $1", [userId]);
+    await client.query("DELETE FROM email_verification_codes WHERE email = $1", [email]);
+    await client.query("COMMIT");
     const user = newUser.rows[0];
+    user.is_verified = true;
     const formattedUser = {
       id: user.id,
       email: user.email,
@@ -46,7 +85,7 @@ router.post("/register", async (req, res) => {
       following: [],
       followers: [],
       interests: [],
-      isVerified: false,
+      isVerified: true,
       isAnonymous: false
     };
 
@@ -61,8 +100,11 @@ router.post("/register", async (req, res) => {
       token
     });
   } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
     console.error(err);
     res.status(500).send("Server error during registration");
+  } finally {
+    client.release();
   }
 });
 
