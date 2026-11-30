@@ -41,7 +41,10 @@ router.get("/", async (req, res) => {
         CASE WHEN p.is_anonymous_post THEN NULL ELSE u.avatar_url END AS author_avatar,
         c.name AS community_name,
         (SELECT COUNT(*)::int FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'LIKE') AS likes,
-        (SELECT COUNT(*)::int FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'DISLIKE') AS dislikes
+        (SELECT COUNT(*)::int FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'DISLIKE') AS dislikes,
+        (SELECT COALESCE(json_agg(i.user_id), '[]'::json) FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'LIKE') AS liked_by,
+        (SELECT COALESCE(json_agg(i.user_id), '[]'::json) FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'DISLIKE') AS disliked_by,
+        (SELECT COALESCE(json_agg(i.user_id), '[]'::json) FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'BOOKMARK') AS bookmarked_by
       FROM posts p
       JOIN users u ON p.author_id = u.id
       JOIN communities c ON p.community_id = c.id
@@ -109,6 +112,55 @@ router.get("/:id/comments", async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Unable to load comments" });
+  }
+});
+
+router.delete("/:id", async (req, res) => {
+  try {
+    const result = await db.query(
+      "DELETE FROM posts WHERE id = $1 AND author_id = $2 RETURNING id",
+      [req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Post not found or not owned by you" });
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to delete post" });
+  }
+});
+
+router.patch("/:id/comments/:commentId", async (req, res) => {
+  const { content } = req.body || {};
+  if (typeof content !== "string" || !content.trim() || content.length > 5000)
+    return res.status(400).json({ error: "Invalid comment" });
+  try {
+    if (!await canAccessPost(req.params.id, req.user.id))
+      return res.status(403).json({ error: "Post access denied" });
+    const result = await db.query(
+      "UPDATE comments SET content = $1 WHERE id = $2 AND post_id = $3 AND author_id = $4 RETURNING id",
+      [content.trim(), req.params.commentId, req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Comment not found or not owned by you" });
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to update comment" });
+  }
+});
+
+router.delete("/:id/comments/:commentId", async (req, res) => {
+  try {
+    if (!await canAccessPost(req.params.id, req.user.id))
+      return res.status(403).json({ error: "Post access denied" });
+    const result = await db.query(
+      "DELETE FROM comments WHERE id = $1 AND post_id = $2 AND author_id = $3 RETURNING id",
+      [req.params.commentId, req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Comment not found or not owned by you" });
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to delete comment" });
   }
 });
 
