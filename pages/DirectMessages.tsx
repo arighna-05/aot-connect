@@ -82,8 +82,10 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       socket.emit('join_room', activeChat.id);
     }
 
-    const handleReceiveMessage = (message: any) => {
-      if (activeChat && message.chat_id === activeChat.id) {
+    const handleReceiveMessage = (payload: { chatId?: string; message?: Parameters<typeof api.normalizeChatMessage>[0] }) => {
+      if (!payload?.message) return;
+      const message = api.normalizeChatMessage(payload.message);
+      if (activeChat && (message.chatId || payload.chatId) === activeChat.id) {
         setMessages(prev => {
           if (prev.some(m => m.id === message.id)) return prev;
           return [...prev, message];
@@ -166,7 +168,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       const sentMessage = await api.sendChatMessage(messageData);
       
       // Update local state immediately for better UX
-      setMessages(prev => [...prev, sentMessage]);
+      setMessages(prev => prev.some(message => message.id === sentMessage.id) ? prev : [...prev, sentMessage]);
       
       // Emit via socket for real-time
       socket.emit('send_message', {
@@ -216,7 +218,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   const getOtherParticipant = (chat: Chat) => {
       const otherId = getOtherParticipantId(chat);
-      const localUser = storageService.getUserById(otherId);
+      const localUser = allUsers.find(user => user.id === otherId) ?? storageService.getUserById(otherId);
       if (localUser) return localUser;
       
       // Fallback to info provided by backend in the Chat object
@@ -303,7 +305,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       let lastDate = 0;
 
       messages.forEach((msg, index) => {
-          if (!isSameDay(lastDate, msg.timestamp)) {
+          if (Number.isFinite(msg.timestamp) && !isSameDay(lastDate, msg.timestamp)) {
              const label = new Date(msg.timestamp).toDateString() === new Date().toDateString() 
                 ? 'Today' 
                 : new Date(msg.timestamp).toLocaleDateString([], {weekday: 'long', month: 'short', day: 'numeric'});
@@ -355,7 +357,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
                       <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                       <p className={`text-[10px] mt-1 text-right font-medium opacity-80 ${isMe && !isAnnouncementChat ? 'text-blue-100' : 'text-slate-500'}`}>
-                          {new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                          {Number.isFinite(msg.timestamp) && new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
                       </p>
                   </div>
               </div>
@@ -366,7 +368,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   return (
     <div className="min-h-screen bg-slate-950 px-4 py-6 md:px-8 md:py-8">
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8 h-[calc(100vh-3rem)] md:h-[calc(100vh-4rem)]">
+      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8 h-[calc(100dvh-6.5rem)] md:h-[calc(100dvh-4rem)]">
         
         {/* Left Column: List */}
         <div className={`lg:col-span-1 flex flex-col gap-6 h-full ${activeChat ? 'hidden lg:flex' : 'flex'}`}>
@@ -525,7 +527,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
         </div>
 
         {/* Right Column: Active Chat */}
-        <div className={`lg:col-span-2 h-full flex flex-col ${!activeChat ? 'hidden lg:flex' : 'flex'}`}>
+        <div className={`lg:col-span-2 h-full min-h-0 flex flex-col ${!activeChat ? 'hidden lg:flex' : 'flex'}`}>
              
              {activeChat ? (
                 // CONDITIONAL RENDER: Check if it is a self chat

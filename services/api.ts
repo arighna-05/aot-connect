@@ -5,7 +5,7 @@ import {
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import { Chat, User, UserRole, Department, Year } from "../types";
+import { Chat, ChatMessage, User, UserRole, Department, Year } from "../types";
 
 const preview = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1";
 const API_URL = import.meta.env.VITE_API_URL || (preview ? "" : "http://localhost:5001");
@@ -125,9 +125,27 @@ export const getUserChats = async (userId: string): Promise<Chat[]> => {
     } : undefined),
   }));
 };
-export const getChatMessages = (chatId: string) => apiRequest(`/chats/${chatId}/messages`);
+export function normalizeChatMessage(message: Partial<ChatMessage> & {
+  chat_id?: string;
+  sender_id?: string;
+  created_at?: string;
+}): ChatMessage {
+  return {
+    id: message.id ?? "",
+    chatId: message.chatId ?? message.chat_id ?? "",
+    senderId: message.senderId ?? message.sender_id ?? "",
+    content: message.content ?? "",
+    timestamp: message.timestamp ?? Date.parse(message.created_at ?? ""),
+    attachments: Array.isArray(message.attachments) ? message.attachments : undefined,
+  };
+}
+
+export const getChatMessages = async (chatId: string): Promise<ChatMessage[]> => {
+  const messages = await apiRequest(`/chats/${chatId}/messages`);
+  return messages.map(normalizeChatMessage);
+};
 export const startChat = (user1Id: string, user2Id: string) => apiRequest("/chats", "POST", { user1Id, user2Id });
-export const sendChatMessage = (data: { chatId: string, senderId: string, content: string, attachments?: any[] }) => 
-  apiRequest("/chats/messages", "POST", data);
+export const sendChatMessage = async (data: Pick<ChatMessage, "chatId" | "senderId" | "content" | "attachments">) =>
+  normalizeChatMessage(await apiRequest("/chats/messages", "POST", data));
 export const updateChatStatus = (chatId: string, status: string) => 
   apiRequest(`/chats/${chatId}/status`, "PUT", { status });
