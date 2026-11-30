@@ -30,6 +30,7 @@ router.get("/", async (req, res) => {
 // Create a post
 router.post("/", async (req, res) => {
   const { id, communityId, authorId, title, content, postType, isAnonymousPost, tags } = req.body;
+  if (req.user.id !== authorId) return res.status(403).json({ error: "Forbidden" });
   try {
     const result = await db.query(
       `INSERT INTO posts (id, community_id, author_id, title, content, post_type, is_anonymous_post, tags)
@@ -47,6 +48,7 @@ router.post("/", async (req, res) => {
 router.post("/:id/interact", async (req, res) => {
   const { id } = req.params;
   const { userId, type } = req.body; // type: 'LIKE', 'DISLIKE', 'BOOKMARK'
+  if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
   try {
     if (type === 'UNLIKE' || type === 'UNDISLIKE' || type === 'UNBOOKMARK') {
         const actualType = type.substring(2);
@@ -89,6 +91,7 @@ router.get("/:id/comments", async (req, res) => {
 router.post("/:id/comments", async (req, res) => {
   const { id } = req.params;
   const { authorId, content, parentCommentId } = req.body;
+  if (req.user.id !== authorId) return res.status(403).json({ error: "Forbidden" });
   try {
     const result = await db.query(
       `INSERT INTO comments (id, post_id, author_id, content, parent_comment_id)
