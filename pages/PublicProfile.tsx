@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { User, ChatStatus, UserRole, Post } from '../types';
 import { storageService } from '../services/storageService';
-import { getUserProfile, getStudentDirectory, getNetwork } from '../services/api';
+import { getUserProfile, getStudentDirectory, getNetwork, startChat, getUserChats } from '../services/api';
 import { 
   UserCircle, MessageCircle, BookOpen, Check, ArrowLeft, 
   Shield, MapPin, Calendar, Users, Hash, FileText, Search, GraduationCap,
@@ -87,16 +87,16 @@ export default function PublicProfile({ currentUser }: PublicProfileProps) {
   }, [userId, currentUser.id, navigate]);
 
 
-  const handleMessage = () => {
-      if (!profileUser) return;
-      
-      if (chatStatus === ChatStatus.ACCEPTED || chatStatus === ChatStatus.PENDING) {
-          navigate('/messages');
-      } else {
-          storageService.createChatRequest(currentUser.id, profileUser.id);
-          setChatStatus(ChatStatus.PENDING);
-          alert('Message request sent!');
-      }
+  const handleMessage = async () => {
+    if (!profileUser) return;
+    try {
+      const chat = await startChat(currentUser.id, profileUser.id);
+      setChatStatus(chat.status);
+      navigate('/messages');
+    } catch (error) {
+      console.error(error);
+      alert('Unable to start a message request.');
+    }
   };
 
   const handleFollow = async (targetId?: string) => {
