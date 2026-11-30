@@ -7,7 +7,7 @@ import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { User, UserRole, Department, Year } from "../types";
 
-const API_URL = "http://localhost:5001";
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5001").replace(/\/$/, "");
 
 async function apiRequest(path: string, method = "GET", body?: any) {
   const token = localStorage.getItem("aot_token");
