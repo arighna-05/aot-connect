@@ -4,12 +4,13 @@ const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_U
 
 export const socket = io(SOCKET_URL, {
   autoConnect: false,
+  auth: (cb) => cb({ token: localStorage.getItem("aot_token") }),
 });
 
 export const connectSocket = (userId: string) => {
   if (!socket.connected) {
     socket.connect();
-    socket.emit("join_room", `user-${userId}`); // General user room for notifications
+    // Server joins the authenticated user notification room automatically.
   }
 };
 
