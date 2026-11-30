@@ -429,7 +429,7 @@ export const storageService = {
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getHomeFeed(user); // Fallback to local
+      throw err; // Do not silently show device-local demo posts
     }
   },
 
@@ -460,7 +460,7 @@ export const storageService = {
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getPosts(communityId);
+      throw err; // Database is authoritative for shared posts
     }
   },
 
@@ -493,7 +493,7 @@ export const storageService = {
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getUserPosts(userId);
+      throw err;
     }
   },
 
@@ -501,37 +501,16 @@ export const storageService = {
 
   createPost: async (post: Post) => {
     const { createPost } = require("./api");
-    try {
-      await createPost({
-        id: post.id,
-        communityId: post.communityId,
-        authorId: post.authorId,
-        title: post.title || '',
-        content: post.content,
-        postType: post.postType || 'DEFAULT',
-        isAnonymousPost: post.isAnonymousPost || false,
-        tags: post.tags || []
-      });
-    } catch (err) {
-      console.error("Failed to persist post to backend", err);
-    }
-
-    // Fallback/Local cache
-    const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    post.title = post.title || '';
-    post.likedBy = [];
-    post.dislikedBy = [];
-    post.likes = 0;
-    post.dislikes = 0;
-    post.views = 0;
-    post.bookmarkedBy = [];
-    post.tags = post.tags || [];
-    post.postType = post.postType || 'DEFAULT';
-    
-    allPosts.unshift(post);
-    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
+    // Do not create a local-only post if the database request fails.
+    return createPost({
+      communityId: post.communityId,
+      title: post.title || "",
+      content: post.content,
+      postType: post.postType || "DEFAULT",
+      isAnonymousPost: post.isAnonymousPost || false,
+      tags: post.tags || []
+    });
   },
-
 
   deletePost: (postId: string) => {
     let allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
