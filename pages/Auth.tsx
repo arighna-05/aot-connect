@@ -511,25 +511,6 @@ const handleLogin = async (e: React.FormEvent) => {
             </>
           )}
 
-          {/* Quick Demo */}
-          {isLogin && (
-            <div className="mt-6">
-              <button
-                  type="button"
-                  onClick={handleBypass}
-                  disabled={isLoading}
-                  className={`w-full flex items-center justify-center gap-2 py-3 px-4 border rounded-xl shadow-sm text-sm font-bold transition-colors disabled:opacity-70 disabled:cursor-not-allowed ${
-                      userType === 'ADMIN'
-                      ? 'border-indigo-900 text-indigo-400 bg-indigo-900/10 hover:bg-indigo-900/20'
-                      : 'border-blue-900 text-blue-400 bg-blue-900/10 hover:bg-blue-900/20'
-                  }`}
-              >
-                  {isLoading ? <Loader2 className="animate-spin h-4 w-4" /> : <Zap className="h-4 w-4 fill-current" />}
-                  {userType === 'ADMIN' ? 'Quick Admin Demo Access' : 'Quick Student Demo Access'}
-              </button>
-            </div>
-          )}
-
           <div className="mt-8">
             <div className="relative">
               <div className="absolute inset-0 flex items-center">
