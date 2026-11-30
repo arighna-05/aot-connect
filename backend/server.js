@@ -19,6 +19,7 @@ const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:3000")
   .split(",").map(origin => origin.trim()).filter(Boolean);
 const corsOptions = { origin: allowedOrigins, methods: ["GET", "POST", "PUT", "DELETE"] };
 const io = require("socket.io")(server, { cors: corsOptions });
+app.set("io", io);
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "1mb" }));
