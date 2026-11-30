@@ -9,7 +9,7 @@ const visibility = `(
     SELECT 1 FROM users viewer
     WHERE viewer.id = $1
       AND (viewer.role = 'ADMIN'
-        OR c.id = 'c-restricted-' || viewer.department || REPLACE(viewer.year, ' ', ''))
+        OR c.id = 'c-restricted-' || viewer.department || '-' || REPLACE(viewer.year, ' ', ''))
   )
 )`;
 
