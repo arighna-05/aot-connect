@@ -523,40 +523,30 @@ export const storageService = {
   },
 
   getCommentsAsync: async (postId: string): Promise<Comment[]> => {
-      const { getComments } = require("./api");
-      try {
-          const comments = await getComments(postId);
-          return comments.map((c: any) => ({
-              id: c.id,
-              postId: c.post_id,
-              authorId: c.author_id,
-              authorName: c.author_name,
-              authorAvatar: c.author_avatar,
-              content: c.content,
-              timestamp: new Date(c.created_at).getTime(),
-              likes: c.likes_count || 0,
-              likedBy: [],
-              replies: []
-          }));
-      } catch (err) {
-          console.error(err);
-          return [];
-      }
+    const { getComments } = require("./api");
+    const comments = await getComments(postId);
+    return comments.map((c: any) => ({
+      id: c.id,
+      postId: c.post_id,
+      parentCommentId: c.parent_comment_id || undefined,
+      authorId: c.author_id,
+      authorName: c.author_name || "Unknown Student",
+      authorAvatar: c.author_avatar,
+      content: c.content,
+      timestamp: new Date(c.created_at).getTime(),
+      likes: c.likes_count || 0,
+      likedBy: [],
+      replies: []
+    }));
   },
 
   addCommentAsync: async (postId: string, comment: Partial<Comment>) => {
-      const { addComment } = require("./api");
-      try {
-          await addComment(postId, {
-              authorId: comment.authorId,
-              content: comment.content,
-              parentCommentId: comment.parentCommentId
-          });
-      } catch (err) {
-          console.error(err);
-      }
+    const { addComment } = require("./api");
+    return addComment(postId, {
+      content: comment.content,
+      parentCommentId: comment.parentCommentId
+    });
   },
-
 
   addReply: async (postId: string, parentCommentId: string, reply: Comment) => {
     const { addComment } = require("./api");
