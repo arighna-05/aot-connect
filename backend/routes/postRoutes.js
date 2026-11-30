@@ -7,12 +7,12 @@ const db = require("../db");
 // Other communities are accessible to authenticated students.
 const accessSql = `(
   (c.type <> 'RESTRICTED_YEAR' AND (c.is_private = FALSE OR EXISTS (SELECT 1 FROM community_members member WHERE member.community_id = c.id AND member.user_id = $1)))
-  OR EXISTS (
+  OR (c.type = 'RESTRICTED_YEAR' AND EXISTS (
     SELECT 1 FROM users viewer
     WHERE viewer.id = $1
       AND (viewer.role = 'ADMIN'
         OR c.id = 'c-restricted-' || viewer.department || '-' || REPLACE(viewer.year, ' ', ''))
-  )
+  ))
 )`;
 
 async function canAccessCommunity(communityId, userId) {
