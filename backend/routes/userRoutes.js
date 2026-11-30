@@ -82,10 +82,10 @@ router.post("/:id/follow", async (req, res) => {
     );
     if (exists.rows.length > 0) {
       await db.query("DELETE FROM follows WHERE follower_id = $1 AND following_id = $2", [userId, id]);
-      res.send("Unfollowed");
+      res.json({ following: false });
     } else {
       await db.query("INSERT INTO follows (follower_id, following_id) VALUES ($1, $2)", [userId, id]);
-      res.send("Followed");
+      res.json({ following: true });
     }
   } catch (err) {
     console.error(err);
