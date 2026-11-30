@@ -17,9 +17,6 @@ import More from './pages/More';
 import Notifications from './pages/Notifications';
 import Layout from './components/Layout';
 
-import { auth, db } from './services/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import { logout } from './services/api';
 
 const ProtectedRoute = ({ children }: { children?: React.ReactNode }) => {

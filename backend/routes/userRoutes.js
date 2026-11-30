@@ -2,6 +2,20 @@ const express = require("express");
 const router = express.Router();
 const db = require("../db");
 
+// Return sample directory entries in the isolated preview.
+if (process.env.AOT_PRIVATE_PREVIEW === "1") {
+  router.get("/", async (_req, res) => {
+    try {
+      const { rows } = await db.query(
+        'SELECT id, username, full_name AS "fullName", role, department, year, bio, avatar_url AS "avatarUrl" FROM users ORDER BY username'
+      );
+      res.json(rows);
+    } catch {
+      res.status(500).send("Could not load the preview directory");
+    }
+  });
+}
+
 // Get user profile
 router.get("/:id", async (req, res) => {
   try {
