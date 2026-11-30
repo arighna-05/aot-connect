@@ -13,7 +13,6 @@ const communityRoutes = require("./routes/communityRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 
 const campus = process.env.AOT_CAMPUS === "1";
-if (campus && process.env.AOT_PRIVATE_PREVIEW === "1") throw new Error("Choose one deployment mode");
 const preview = process.env.AOT_PRIVATE_PREVIEW === "1"
   ? createPreviewAccess(process.env.PREVIEW_PASSWORD)
   : null;
@@ -64,10 +63,11 @@ async function start() {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.CAMPUS_FIREBASE_API_KEY) {
       throw new Error("Set the campus signing secret and Firebase project configuration");
     }
+    if (preview) await require("./campusPilotDatabase").initializeCampusPilot();
     const { rows: [schema] } = await require("./db").query("SELECT to_regclass('public.users_firebase_uid_unique') AS identity");
     if (!schema.identity) throw new Error("Apply the campus identity migration first");
   }
-  if (preview) {
+  if (preview && !campus) {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
       throw new Error("Set a fresh JWT_SECRET for the preview");
     }
