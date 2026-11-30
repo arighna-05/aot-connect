@@ -36,7 +36,10 @@ router.get("/", async (req, res) => {
   const communityId = typeof req.query.communityId === "string" ? req.query.communityId : null;
   try {
     const result = await db.query(`
-      SELECT p.*,
+      SELECT p.id, p.community_id,
+        CASE WHEN p.is_anonymous_post AND p.author_id <> $1 THEN NULL ELSE p.author_id END AS author_id,
+        p.title, p.content, p.post_type, p.is_anonymous_post, p.is_public, p.tags,
+        p.attachments, p.poll_data, p.views, p.created_at, p.updated_at,
         CASE WHEN p.is_anonymous_post THEN 'Anonymous Student' ELSE u.full_name END AS author_name,
         CASE WHEN p.is_anonymous_post THEN NULL ELSE u.avatar_url END AS author_avatar,
         c.name AS community_name,
