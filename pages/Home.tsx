@@ -14,6 +14,7 @@ interface HomeProps {
 
 export default function Home({ user }: HomeProps) {
   const [posts, setPosts] = useState<Post[]>([]);
+  const [feedError, setFeedError] = useState('');
   const [activeTab, setActiveTab] = useState<'foryou' | 'following'>('foryou');
   const [usersMap, setUsersMap] = useState<Record<string, User>>({});
   const [searchTerm, setSearchTerm] = useState('');
@@ -53,8 +54,13 @@ export default function Home({ user }: HomeProps) {
   }, [location.search]);
 
   const loadFeed = async () => {
-    const feed = await storageService.getHomeFeedAsync(user);
-    setPosts(feed);
+    try {
+      const feed = await storageService.getHomeFeedAsync(user);
+      setPosts(feed);
+      setFeedError('');
+    } catch (error) {
+      setFeedError('Unable to load the campus feed. Please check your connection and try again.');
+    }
     const allUsers = storageService.getUsers();
     const map = allUsers.reduce((acc, u) => ({...acc, [u.id]: u}), {} as Record<string, User>);
     setUsersMap(map);
@@ -104,6 +110,7 @@ export default function Home({ user }: HomeProps) {
         {/* Main Feed Column */}
         <div className="lg:col-span-2 space-y-6">
             
+            {feedError && <div role="alert" className="rounded-xl border border-red-900 bg-red-950/40 p-4 text-sm text-red-300">{feedError}</div>}
             {/* Header & Tabs */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-2">
                 <div>
