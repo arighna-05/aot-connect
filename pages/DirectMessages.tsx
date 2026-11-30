@@ -19,7 +19,8 @@ interface DirectMessagesProps {
 // Simple highlighter component
 const Highlight = ({ text, highlight }: { text: string, highlight: string }) => {
   if (!highlight.trim()) return <>{text}</>;
-  const parts = text.split(new RegExp(`(${highlight})`, 'gi'));
+  const escaped = highlight.replace(/[.*+?^${}()|[\]\\]/g, '\\  const parts = text.split(new RegExp(`(${highlight})`, 'gi'));');
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
   return (
     <>
       {parts.map((part, i) => 
@@ -85,7 +86,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
     }
 
     const handleReceiveMessage = (message: any) => {
-      if (activeChat && message.chat_id === activeChat.id) {
+      if (activeChat && message.chatId === activeChat.id) {
         setMessages(prev => {
           if (prev.some(m => m.id === message.id)) return prev;
           return [...prev, message];
@@ -157,14 +158,14 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeChat) return;
-    if (!newMessage.trim() && attachments.length === 0) return;
+    if (!newMessage.trim()) return;
 
     try {
       const messageData = {
         chatId: activeChat.id,
         senderId: currentUser.id,
         content: newMessage.trim(),
-        attachments: attachments.length > 0 ? attachments : undefined
+        attachments: undefined
       };
 
       const sentMessage = await api.sendChatMessage(messageData);
@@ -176,12 +177,12 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
       setNewMessage('');
       setAttachments([]);
-      setShowEmojiPicker(false);
       
       // Refresh chat list to update last message
       loadChats();
     } catch (error) {
       console.error('Failed to send message:', error);
+      alert('Message could not be sent. Please try again.');
     }
   };
 
@@ -663,7 +664,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                         <div className="flex gap-1 mb-1">
                                             <button 
                                                 type="button" 
-                                                onClick={() => imageInputRef.current?.click()}
+                                                onClick={() => alert('Image attachments will be available after secure uploads are configured.')}
                                                 className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800 rounded-full transition-colors"
                                                 title="Upload Image"
                                             >
@@ -671,7 +672,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                             </button>
                                             <button 
                                                 type="button" 
-                                                onClick={() => fileInputRef.current?.click()}
+                                                onClick={() => alert('File attachments will be available after secure uploads are configured.')}
                                                 className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800 rounded-full transition-colors"
                                                 title="Upload Document"
                                             >
@@ -691,7 +692,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                         
                                         <button 
                                             type="submit" 
-                                            disabled={!newMessage.trim() && attachments.length === 0} 
+                                            disabled={!newMessage.trim()} 
                                             className="bg-blue-600 text-white p-3.5 rounded-full hover:bg-blue-500 shadow-sm transition-all disabled:opacity-50 disabled:scale-95 flex-shrink-0 mb-0.5"
                                         >
                                             <Send size={20} className={newMessage.trim() || attachments.length > 0 ? "ml-0.5" : ""} />
