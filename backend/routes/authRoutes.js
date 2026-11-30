@@ -36,7 +36,7 @@ router.post("/register", async (req, res) => {
     return res.status(400).send("Invalid email domain. Must be @aot.edu.in");
   }
 
-  if (typeof password !== "string" || password.length < 8 || typeof username !== "string" || !/^[a-zA-Z0-9_]{3,30}$/.test(username) || typeof fullName !== "string" || !fullName.trim() || !/^\\d{6}$/.test(verificationCode || "")) {
+  if (typeof password !== "string" || password.length < 8 || typeof username !== "string" || !/^[a-zA-Z0-9_]{3,30}$/.test(username) || typeof fullName !== "string" || !fullName.trim() || !/^\d{6}$/.test(verificationCode || "")) {
     return res.status(400).json({ error: "Invalid registration details or verification code" });
   }
   const client = await db.pool.connect();
