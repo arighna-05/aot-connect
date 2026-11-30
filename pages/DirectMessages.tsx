@@ -54,14 +54,11 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
         const userChats = await api.getUserChats(currentUser.id);
         setChats(userChats);
         
-        // Fetch users from API instead of storageService if possible
-        // For now, keep storageService.getUsers() for the search list 
-        // until we have a proper backend users list route
-        setAllUsers(storageService.getUsers());
-
         if (!activeChat && userChats.length > 0) {
           setActiveChat(userChats[0]);
         }
+        const users = await api.getAllUsers().catch(() => storageService.getUsers());
+        setAllUsers(users);
       } catch (error) {
         console.error('Failed to load initial chats:', error);
       }
