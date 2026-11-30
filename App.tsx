@@ -1,3 +1,4 @@
+import { getNetwork } from "./services/api";
 
 
 import React, { useState, useEffect } from 'react';
@@ -49,8 +50,41 @@ export default function App() {
 
   const refreshUser = () => {
     const user = storageService.getCurrentUser();
-    setCurrentUser(user);
+    setCurrentUser(previous => user && previous?.id === user.id ? {
+      ...user,
+      following: previous.following,
+      followers: previous.followers,
+    } : user);
   };
+
+  const currentUserId = currentUser?.id;
+  useEffect(() => {
+    if (!currentUserId) return;
+
+    let active = true;
+    let request = 0;
+    const refreshNetwork = async () => {
+      const latest = ++request;
+      try {
+        const { following, followers } = await getNetwork(currentUserId);
+        if (!active || latest !== request) return;
+        setCurrentUser(user => user?.id === currentUserId ? {
+          ...user,
+          following: following.map(({ id }: { id: string }) => id),
+          followers: followers.map(({ id }: { id: string }) => id),
+        } : user);
+      } catch (error) {
+        console.error("Failed to load follow status:", error);
+      }
+    };
+
+    void refreshNetwork();
+    window.addEventListener("aot-network-updated", refreshNetwork);
+    return () => {
+      active = false;
+      window.removeEventListener("aot-network-updated", refreshNetwork);
+    };
+  }, [currentUserId]);
 
   const handleLogout = async () => {
     await logout();

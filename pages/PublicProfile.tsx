@@ -85,8 +85,9 @@ export default function PublicProfile({ currentUser }: PublicProfileProps) {
   const handleFollow = (targetId?: string) => {
       const idToFollow = targetId || profileUser?.id;
       if (!idToFollow) return;
-      storageService.toggleFollow(currentUser.id, idToFollow);
-      window.location.reload();
+      void storageService.toggleFollow(currentUser.id, idToFollow).catch(error => {
+        console.error("Failed to update follow status:", error);
+      });
   };
 
   const handleTagClick = (tag: string) => {

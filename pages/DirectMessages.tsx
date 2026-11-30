@@ -231,9 +231,10 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   const handleStartNewChat = async (targetUserId: string) => {
       try {
-        const newChat = await api.startChat(currentUser.id, targetUserId);
-        await loadChats();
-        setActiveChat(newChat);
+        const { chatId } = await api.startChat(currentUser.id, targetUserId);
+        const updatedChats = await api.getUserChats(currentUser.id);
+        setChats(updatedChats);
+        setActiveChat(updatedChats.find(chat => chat.id === chatId) ?? null);
         setSearchQuery('');
       } catch (error) {
         console.error('Failed to start new chat:', error);
