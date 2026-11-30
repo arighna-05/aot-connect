@@ -1,109 +1,135 @@
 const express = require("express");
+const { randomUUID } = require("crypto");
 const router = express.Router();
 const db = require("../db");
 
-// Get posts (with optional community filter)
+// A restricted-year community is visible only to its matching department/year.
+// Other communities are accessible to authenticated students.
+const accessSql = `(
+  c.type <> 'RESTRICTED_YEAR'
+  OR EXISTS (
+    SELECT 1 FROM users viewer
+    WHERE viewer.id = $1
+      AND (viewer.role = 'ADMIN'
+        OR c.id = 'c-restricted-' || viewer.department || REPLACE(viewer.year, ' ', ''))
+  )
+)`;
+
+async function canAccessCommunity(communityId, userId) {
+  const result = await db.query(`
+    SELECT 1 FROM communities c
+    WHERE c.id = $2 AND ${accessSql}
+  `, [userId, communityId]);
+  return result.rows.length > 0;
+}
+
+async function canAccessPost(postId, userId) {
+  const result = await db.query(`
+    SELECT 1 FROM posts p JOIN communities c ON c.id = p.community_id
+    WHERE p.id = $2 AND ${accessSql}
+  `, [userId, postId]);
+  return result.rows.length > 0;
+}
+
+// Feed is sourced from PostgreSQL, never from browser-local demo data.
 router.get("/", async (req, res) => {
-  const { communityId } = req.query;
+  const communityId = typeof req.query.communityId === "string" ? req.query.communityId : null;
   try {
-    let query = `
-      SELECT p.*, u.full_name as author_name, u.avatar_url as author_avatar, c.name as community_name
+    const result = await db.query(`
+      SELECT p.*,
+        CASE WHEN p.is_anonymous_post THEN 'Anonymous Student' ELSE u.full_name END AS author_name,
+        CASE WHEN p.is_anonymous_post THEN NULL ELSE u.avatar_url END AS author_avatar,
+        c.name AS community_name,
+        (SELECT COUNT(*)::int FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'LIKE') AS likes,
+        (SELECT COUNT(*)::int FROM post_interactions i WHERE i.post_id = p.id AND i.type = 'DISLIKE') AS dislikes
       FROM posts p
       JOIN users u ON p.author_id = u.id
       JOIN communities c ON p.community_id = c.id
-    `;
-    const params = [];
-    if (communityId) {
-      query += " WHERE p.community_id = $1";
-      params.push(communityId);
-    }
-    query += " ORDER BY p.created_at DESC";
-    
-    const result = await db.query(query, params);
+      WHERE ${accessSql} AND ($2::text IS NULL OR p.community_id = $2)
+      ORDER BY p.created_at DESC LIMIT 200
+    `, [req.user.id, communityId]);
     res.json(result.rows);
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Server error fetching posts");
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to load posts" });
   }
 });
 
-// Create a post
 router.post("/", async (req, res) => {
-  const { id, communityId, authorId, title, content, postType, isAnonymousPost, tags } = req.body;
-  if (req.user.id !== authorId) return res.status(403).json({ error: "Forbidden" });
+  const { communityId, title, content, postType, isAnonymousPost, tags } = req.body || {};
+  if (typeof communityId !== "string" || typeof content !== "string" || !content.trim() || content.length > 10000) {
+    return res.status(400).json({ error: "Invalid post details" });
+  }
   try {
-    const result = await db.query(
-      `INSERT INTO posts (id, community_id, author_id, title, content, post_type, is_anonymous_post, tags)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [id || `p-${Date.now()}`, communityId, authorId, title, content, postType || 'DEFAULT', isAnonymousPost || false, tags || []]
-    );
-    res.json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Server error creating post");
+    if (!await canAccessCommunity(communityId, req.user.id)) return res.status(403).json({ error: "Community access denied" });
+    const result = await db.query(`
+      INSERT INTO posts (id, community_id, author_id, title, content, post_type, is_anonymous_post, tags)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+    `, ["p-" + randomUUID(), communityId, req.user.id,
+      typeof title === "string" ? title.slice(0, 300) : "",
+      content.trim(), typeof postType === "string" ? postType.slice(0, 50) : "DEFAULT",
+      isAnonymousPost === true, Array.isArray(tags) ? tags.filter(t => typeof t === "string").slice(0, 10) : []]);
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to create post" });
   }
 });
 
-// Interaction (Like/Dislike/Bookmark)
 router.post("/:id/interact", async (req, res) => {
-  const { id } = req.params;
-  const { userId, type } = req.body; // type: 'LIKE', 'DISLIKE', 'BOOKMARK'
-  if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
+  const { type } = req.body || {};
+  const actions = { LIKE: "LIKE", DISLIKE: "DISLIKE", BOOKMARK: "BOOKMARK",
+    UNLIKE: "LIKE", UNDISLIKE: "DISLIKE", UNBOOKMARK: "BOOKMARK" };
+  if (!Object.prototype.hasOwnProperty.call(actions, type)) return res.status(400).json({ error: "Invalid interaction" });
   try {
-    if (type === 'UNLIKE' || type === 'UNDISLIKE' || type === 'UNBOOKMARK') {
-        const actualType = type.substring(2);
-        await db.query(
-            "DELETE FROM post_interactions WHERE post_id = $1 AND user_id = $2 AND type = $3",
-            [id, userId, actualType]
-        );
+    if (!await canAccessPost(req.params.id, req.user.id)) return res.status(403).json({ error: "Post access denied" });
+    if (type.startsWith("UN")) {
+      await db.query("DELETE FROM post_interactions WHERE post_id = $1 AND user_id = $2 AND type = $3",
+        [req.params.id, req.user.id, actions[type]]);
     } else {
-        await db.query(
-          "INSERT INTO post_interactions (post_id, user_id, type) VALUES ($1, $2, $3) ON CONFLICT (post_id, user_id, type) DO NOTHING",
-          [id, userId, type]
-        );
+      await db.query("INSERT INTO post_interactions (post_id,user_id,type) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+        [req.params.id, req.user.id, actions[type]]);
     }
-    res.send("Interaction updated");
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Server error updating interaction");
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to update interaction" });
   }
 });
 
-// Comments
 router.get("/:id/comments", async (req, res) => {
-  const { id } = req.params;
   try {
-    const result = await db.query(
-      `SELECT c.*, u.full_name as author_name, u.avatar_url as author_avatar, u.is_anonymous as author_is_anonymous
-       FROM comments c
-       JOIN users u ON c.author_id = u.id
-       WHERE c.post_id = $1
-       ORDER BY c.created_at ASC`,
-      [id]
-    );
+    if (!await canAccessPost(req.params.id, req.user.id)) return res.status(403).json({ error: "Post access denied" });
+    const result = await db.query(`
+      SELECT cm.*, u.full_name AS author_name, u.avatar_url AS author_avatar
+      FROM comments cm LEFT JOIN users u ON cm.author_id = u.id
+      WHERE cm.post_id = $1 ORDER BY cm.created_at ASC
+    `, [req.params.id]);
     res.json(result.rows);
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Server error fetching comments");
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to load comments" });
   }
 });
 
 router.post("/:id/comments", async (req, res) => {
-  const { id } = req.params;
-  const { authorId, content, parentCommentId } = req.body;
-  if (req.user.id !== authorId) return res.status(403).json({ error: "Forbidden" });
+  const { content, parentCommentId } = req.body || {};
+  if (typeof content !== "string" || !content.trim() || content.length > 5000) return res.status(400).json({ error: "Invalid comment" });
   try {
-    const result = await db.query(
-      `INSERT INTO comments (id, post_id, author_id, content, parent_comment_id)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [`cm-${Date.now()}`, id, authorId, content, parentCommentId || null]
-    );
-    res.json(result.rows[0]);
-  } catch (err) {
-    console.error(err);
-    res.status(500).send("Server error adding comment");
+    if (!await canAccessPost(req.params.id, req.user.id)) return res.status(403).json({ error: "Post access denied" });
+    if (parentCommentId) {
+      const parent = await db.query("SELECT 1 FROM comments WHERE id = $1 AND post_id = $2", [parentCommentId, req.params.id]);
+      if (!parent.rows.length) return res.status(400).json({ error: "Invalid parent comment" });
+    }
+    const result = await db.query(`
+      INSERT INTO comments (id,post_id,author_id,content,parent_comment_id)
+      VALUES ($1,$2,$3,$4,$5) RETURNING *
+    `, ["cm-" + randomUUID(), req.params.id, req.user.id, content.trim(), parentCommentId || null]);
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to add comment" });
   }
 });
 
 module.exports = router;
-
