@@ -28,7 +28,7 @@ router.get("/:id", async (req, res) => {
 
 // Update profile
 router.put("/:id", async (req, res) => {
-  const { fullName, bio, interests, department, year, avatarUrl, pronouns } = req.body;
+  const { fullName, bio, interests, avatarUrl, pronouns } = req.body || {};
   if (req.user.id !== req.params.id) return res.status(403).json({ error: "Forbidden" });
   try {
     const result = await db.query(
@@ -36,12 +36,11 @@ router.put("/:id", async (req, res) => {
        SET full_name = COALESCE($1, full_name), 
            bio = COALESCE($2, bio), 
            interests = COALESCE($3, interests), 
-           department = COALESCE($4, department), 
-           year = COALESCE($5, year),
-           avatar_url = COALESCE($6, avatar_url),
-           pronouns = COALESCE($7, pronouns)
-       WHERE id = $8 RETURNING *`,
-      [fullName, bio, interests, department, year, avatarUrl, pronouns, req.params.id]
+           avatar_url = COALESCE($4, avatar_url),
+           pronouns = COALESCE($5, pronouns)
+       WHERE id = $6
+       RETURNING id, username, full_name, department, year, role, bio, interests, avatar_url, banner_url, pronouns, is_verified`,
+      [fullName, bio, interests, avatarUrl, pronouns, req.params.id]
     );
     res.json(result.rows[0]);
   } catch (err) {
