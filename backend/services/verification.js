@@ -43,7 +43,7 @@ async function sendCode(email) {
 }
 
 function matchesCode(email, input, storedHash) {
-  if (typeof input !== "string" || !/^\\d{6}$/.test(input)) return false;
+  if (typeof input !== "string" || !/^\d{6}$/.test(input)) return false;
   const expected = Buffer.from(storedHash, "hex");
   const actual = Buffer.from(codeHash(email, input), "hex");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
