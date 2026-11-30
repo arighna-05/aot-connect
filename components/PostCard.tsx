@@ -47,9 +47,9 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
     // Increment view count handled elsewhere or backend
   }, []);
 
-  const handleLike = () => {
+  const handleLike = async () => {
       if (readOnly) return;
-      storageService.toggleLike(post.id, currentUser.id);
+      try { await storageService.toggleLike(post.id, currentUser.id, isLiked); } catch (error) { console.error(error); alert('Could not update like.'); return; }
       if (!isLiked) {
           setAnimateLike(true);
           setTimeout(() => setAnimateLike(false), 500); 
@@ -57,9 +57,9 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleDislike = () => {
+  const handleDislike = async () => {
       if (readOnly) return;
-      storageService.toggleDislike(post.id, currentUser.id);
+      try { await storageService.toggleDislike(post.id, currentUser.id, isDisliked); } catch (error) { console.error(error); alert('Could not update dislike.'); return; }
       if (!isDisliked) {
           setAnimateDislike(true);
           setTimeout(() => setAnimateDislike(false), 500);
@@ -67,14 +67,14 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleBookmark = () => {
-      storageService.toggleBookmark(post.id, currentUser.id);
+  const handleBookmark = async () => {
+      try { await storageService.toggleBookmark(post.id, currentUser.id, isBookmarked); } catch (error) { console.error(error); alert('Could not update bookmark.'); return; }
       onUpdate();
   };
 
-  const handleFollow = () => {
+  const handleFollow = async () => {
       if (readOnly) return;
-      storageService.toggleFollow(currentUser.id, post.authorId);
+      try { await storageService.toggleFollow(currentUser.id, post.authorId); } catch (error) { console.error(error); alert('Could not update follow.'); return; }
       onUpdate();
   };
 
@@ -84,17 +84,16 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleDeletePost = (e?: React.MouseEvent) => {
+  const handleDeletePost = async (e?: React.MouseEvent) => {
       if (e) e.stopPropagation();
       setShowMenu(false);
       
       if (window.confirm("Are you sure you want to delete this post?")) {
-          storageService.deletePost(post.id);
-          onUpdate();
+          try { await storageService.deletePost(post.id); onUpdate(); } catch (error) { console.error(error); alert('Could not delete post.'); }
       }
   };
 
-  const handleCommentSubmit = () => {
+  const handleCommentSubmit = async () => {
       if (readOnly) return;
       if (!commentInput.trim()) return;
       const newComment: Comment = {
@@ -107,13 +106,11 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
           likedBy: [],
           replies: []
       };
-      storageService.addComment(post.id, newComment);
-      setCommentInput('');
-      onUpdate();
+      try { await storageService.addComment(post.id, newComment); setCommentInput(''); onUpdate(); } catch (error) { console.error(error); alert('Could not post comment.'); return; }
       if (!showComments) setShowComments(true);
   };
 
-  const handleReplySubmit = (parentCommentId: string) => {
+  const handleReplySubmit = async (parentCommentId: string) => {
       if (readOnly) return;
       if (!replyInput.trim()) return;
       const reply: Comment = {
@@ -126,24 +123,23 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
           likedBy: [],
           replies: []
       };
-      storageService.addReply(post.id, parentCommentId, reply);
+      try { await storageService.addReply(post.id, parentCommentId, reply); } catch (error) { console.error(error); alert('Could not post reply.'); return; }
       setReplyInput('');
       setReplyingTo(null);
       onUpdate();
   };
 
-  const handleEditSubmit = (commentId: string) => {
+  const handleEditSubmit = async (commentId: string) => {
       if (!editInput.trim()) return;
-      storageService.updateComment(post.id, commentId, editInput);
+      try { await storageService.updateComment(post.id, commentId, editInput); } catch (error) { console.error(error); alert('Could not edit comment.'); return; }
       setEditingCommentId(null);
       setEditInput('');
       onUpdate();
   };
 
-  const handleDeleteComment = (commentId: string) => {
+  const handleDeleteComment = async (commentId: string) => {
       if (window.confirm("Are you sure you want to delete this comment?")) {
-          storageService.deleteComment(post.id, commentId);
-          onUpdate();
+          try { await storageService.deleteComment(post.id, commentId); onUpdate(); } catch (error) { console.error(error); alert('Could not delete comment.'); }
       }
   };
 
