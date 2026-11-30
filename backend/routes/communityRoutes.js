@@ -4,7 +4,7 @@ const db = require("../db");
 
 // The user's department/year is read from PostgreSQL, never from client claims.
 const visibility = `(
-  c.type <> 'RESTRICTED_YEAR'
+  (c.type <> 'RESTRICTED_YEAR' AND (c.is_private = FALSE OR EXISTS (SELECT 1 FROM community_members member WHERE member.community_id = c.id AND member.user_id = $1)))
   OR EXISTS (
     SELECT 1 FROM users viewer
     WHERE viewer.id = $1
