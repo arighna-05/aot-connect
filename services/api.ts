@@ -7,7 +7,8 @@ import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import { Chat, User, UserRole, Department, Year } from "../types";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5001";
+const preview = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1";
+const API_URL = import.meta.env.VITE_API_URL || (preview ? "" : "http://localhost:5001");
 
 async function apiRequest(path: string, method = "GET", body?: any, responseType: "json" | "text" = "json") {
   const token = localStorage.getItem("aot_token");
@@ -44,7 +45,7 @@ export const login = async (data: any) => {
 
 export const logout = async () => {
   try {
-    await auth.signOut();
+    if (auth) await auth.signOut();
     localStorage.removeItem("aot_token");
     localStorage.removeItem("aot_current_user");
   } catch (error: any) {
@@ -55,6 +56,7 @@ export const logout = async () => {
 // USERS
 export const getUserProfile = (id: string) => apiRequest(`/users/${id}`);
 export const updateUserProfile = async (id: string, data: Partial<User>) => {
+  if (!db) return apiRequest(`/users/${id}`, "PUT", data);
   try {
     const userRef = doc(db, "users", id);
     await setDoc(userRef, data, { merge: true });
@@ -73,6 +75,7 @@ export const updateUserProfile = async (id: string, data: Partial<User>) => {
 };
 
 export const getAllUsers = async () => {
+  if (!db) return apiRequest("/users");
   try {
     const { collection, getDocs } = await import("firebase/firestore");
     const querySnapshot = await getDocs(collection(db, "users"));

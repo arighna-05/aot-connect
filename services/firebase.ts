@@ -11,7 +11,7 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
 
-const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
+const app = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1" ? undefined : initializeApp(firebaseConfig);
+export const auth = app && getAuth(app);
+export const db = app && getFirestore(app);
 export default app;
