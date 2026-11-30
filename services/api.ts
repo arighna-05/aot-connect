@@ -84,6 +84,9 @@ export const getAllUsers = async () => {
 };
 
 // POSTS
+export const deletePostRemote = (postId: string) => apiRequest(`/posts/${encodeURIComponent(postId)}`, "DELETE");
+export const updateCommentRemote = (postId: string, commentId: string, content: string) => apiRequest(`/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, "PATCH", { content });
+export const deleteCommentRemote = (postId: string, commentId: string) => apiRequest(`/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, "DELETE");
 export const getPosts = (communityId?: string) => apiRequest(`/posts${communityId ? `?communityId=${communityId}` : ""}`);
 export const createPost = (data: any) => apiRequest("/posts", "POST", data);
 export const interactWithPost = (postId: string, userId: string, type: string) => apiRequest(`/posts/${postId}/interact`, "POST", { userId, type });
