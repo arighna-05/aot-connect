@@ -54,6 +54,7 @@ export const logout = async () => {
 };
 
 // USERS
+export const getStudentDirectory = () => apiRequest("/users");
 export const getUserProfile = (id: string) => apiRequest(`/users/${id}`);
 export const updateUserProfile = async (id: string, data: Partial<User>) => {
   try {
