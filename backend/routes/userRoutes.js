@@ -3,9 +3,21 @@ const router = express.Router();
 const db = require("../db");
 
 // Get user profile
+router.get("/", async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT id, username, full_name, department, year, bio, interests, avatar_url, banner_url, is_verified, role FROM users ORDER BY created_at DESC LIMIT 300"
+    );
+    res.json(result.rows);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to load users" });
+  }
+});
+
 router.get("/:id", async (req, res) => {
   try {
-    const result = await db.query("SELECT id, email, username, full_name, role, department, year, bio, interests, avatar_url, banner_url, is_verified FROM users WHERE id = $1", [req.params.id]);
+    const result = await db.query("SELECT id, username, full_name, role, department, year, bio, interests, avatar_url, banner_url, pronouns, is_verified FROM users WHERE id = $1", [req.params.id]);
     if (result.rows.length === 0) return res.status(404).send("User not found");
     res.json(result.rows[0]);
   } catch (err) {
@@ -60,6 +72,7 @@ router.get("/:id/network", async (req, res) => {
 // Follow/Unfollow toggle
 router.post("/:id/follow", async (req, res) => {
   const { id } = req.params; // Target user to follow
+  if (id === req.user.id) return res.status(400).json({ error: "Cannot follow yourself" });
   const { userId } = req.body; // Current user
   if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
   try {
