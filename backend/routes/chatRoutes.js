@@ -5,6 +5,7 @@ const db = require("../db");
 // Get all chats for a user
 router.get("/user/:userId", async (req, res) => {
   const { userId } = req.params;
+  if (req.user.id !== userId) return res.status(403).json({ error: "Forbidden" });
   try {
     const result = await db.query(
       `SELECT c.*, 
@@ -26,6 +27,8 @@ router.get("/user/:userId", async (req, res) => {
 router.get("/:chatId/messages", async (req, res) => {
   const { chatId } = req.params;
   try {
+    const access = await db.query("SELECT 1 FROM chat_participants WHERE chat_id = $1 AND user_id = $2", [chatId, req.user.id]);
+    if (!access.rows.length) return res.status(403).json({ error: "Forbidden" });
     const result = await db.query(
       "SELECT * FROM messages WHERE chat_id = $1 ORDER BY created_at ASC",
       [chatId]
@@ -40,6 +43,7 @@ router.get("/:chatId/messages", async (req, res) => {
 // Create or get a chat between two users
 router.post("/", async (req, res) => {
   const { user1Id, user2Id } = req.body;
+  if (req.user.id !== user1Id || user1Id === user2Id) return res.status(403).json({ error: "Forbidden" });
   try {
     // Check if chat already exists
     const existingChat = await db.query(
@@ -75,8 +79,11 @@ router.post("/", async (req, res) => {
 // Save a message
 router.post("/messages", async (req, res) => {
   const { chatId, senderId, content, attachments } = req.body;
+  if (req.user.id !== senderId) return res.status(403).json({ error: "Forbidden" });
   const msgId = `msg-${Date.now()}`;
   try {
+    const access = await db.query("SELECT 1 FROM chat_participants WHERE chat_id = $1 AND user_id = $2", [chatId, req.user.id]);
+    if (!access.rows.length) return res.status(403).json({ error: "Forbidden" });
     const result = await db.query(
       "INSERT INTO messages (id, chat_id, sender_id, content, attachments) VALUES ($1, $2, $3, $4, $5) RETURNING *",
       [msgId, chatId, senderId, content, JSON.stringify(attachments || [])]
@@ -105,6 +112,8 @@ router.put('/:chatId/status', async (req, res) => {
     }
 
     try {
+        const access = await db.query('SELECT 1 FROM chat_participants WHERE chat_id = $1 AND user_id = $2', [chatId, req.user.id]);
+        if (!access.rows.length) return res.status(403).json({ error: 'Forbidden' });
         const result = await db.query(
             'UPDATE chats SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *',
             [status, chatId]
