@@ -53,11 +53,13 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       try {
         const userChats = await api.getUserChats(currentUser.id);
         setChats(userChats);
-        
-        // Fetch users from API instead of storageService if possible
-        // For now, keep storageService.getUsers() for the search list 
-        // until we have a proper backend users list route
-        setAllUsers(storageService.getUsers());
+        const directory = await api.getStudentDirectory();
+        setAllUsers(directory.map((u: any) => ({
+          id: u.id, fullName: u.full_name, username: u.username, role: u.role,
+          department: u.department, year: u.year, avatarUrl: u.avatar_url,
+          isVerified: u.is_verified, isAnonymous: false,
+          email: '', interests: [], joinedCommunityIds: [], followers: [], following: []
+        } as User)));
 
         if (!activeChat && userChats.length > 0) {
           setActiveChat(userChats[0]);
@@ -93,9 +95,11 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
     };
 
     socket.on('receive_message', handleReceiveMessage);
+    socket.on('chat_updated', loadChats);
 
     return () => {
       socket.off('receive_message', handleReceiveMessage);
+      socket.off('chat_updated', loadChats);
     };
   }, [activeChat]);
 
@@ -166,13 +170,9 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       const sentMessage = await api.sendChatMessage(messageData);
       
       // Update local state immediately for better UX
-      setMessages(prev => [...prev, sentMessage]);
+      setMessages(prev => prev.some(m => m.id === sentMessage.id) ? prev : [...prev, sentMessage]);
       
-      // Emit via socket for real-time
-      socket.emit('send_message', {
-        chatId: activeChat.id,
-        message: sentMessage
-      });
+      // The server broadcasts the saved message to authenticated participants.
 
       setNewMessage('');
       setAttachments([]);
@@ -216,7 +216,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   const getOtherParticipant = (chat: Chat) => {
       const otherId = getOtherParticipantId(chat);
-      const localUser = storageService.getUserById(otherId);
+      const localUser = allUsers.find(u => u.id === otherId);
       if (localUser) return localUser;
       
       // Fallback to info provided by backend in the Chat object
