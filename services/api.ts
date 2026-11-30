@@ -36,7 +36,7 @@ const checkDomain = (email: string) => {
 };
 
 // AUTH
-export const requestVerificationCode = (email: string) => apiRequest("/auth/verification", "POST", { email });
+export const startCampusSignup = (email: string, password: string) => apiRequest("/auth/verification", "POST", { email, password });
 export const register = async (data: any) => {
   return apiRequest("/auth/register", "POST", data);
 };

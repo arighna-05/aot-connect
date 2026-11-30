@@ -61,11 +61,11 @@ if (preview || campus) app.use(express.static(path.join(__dirname, "..", "dist")
 
 async function start() {
   if (campus) {
-    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.RESEND_API_KEY || !process.env.CAMPUS_EMAIL_FROM) {
-      throw new Error("Set the campus signing secret and verification email configuration");
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.CAMPUS_FIREBASE_API_KEY) {
+      throw new Error("Set the campus signing secret and Firebase project configuration");
     }
-    const { rows: [schema] } = await require("./db").query("SELECT to_regclass('public.email_verification_codes') AS verification");
-    if (!schema.verification) throw new Error("Apply the campus email verification migration first");
+    const { rows: [schema] } = await require("./db").query("SELECT to_regclass('public.users_firebase_uid_unique') AS identity");
+    if (!schema.identity) throw new Error("Apply the campus identity migration first");
   }
   if (preview) {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {

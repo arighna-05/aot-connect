@@ -4,14 +4,15 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../db");
 const { randomUUID } = require("node:crypto");
-const { normalizeCampusEmail, sendVerification, tryVerification } = require("../campusVerification");
+const { normalizeCampusEmail, startSignup, studentSession } = require("../campusIdentity");
 
 const campus = process.env.AOT_CAMPUS === "1";
-router.post("/verification", sendVerification);
+if (campus) router.post("/verification", startSignup);
 
 // Register
 router.post("/register", async (req, res) => {
-  const { email: rawEmail, username, fullName, password, role, department, year, verificationCode } = req.body;
+  if (campus) return studentSession(req, res, true);
+  const { email: rawEmail, username, fullName, password, role, department, year } = req.body;
   const email = normalizeCampusEmail(rawEmail);
   if (!email || ![username, fullName, password].every(value => typeof value === "string" && value.trim())) {
     return res.status(400).send("Enter a valid campus email and complete the required fields.");
@@ -20,24 +21,13 @@ router.post("/register", async (req, res) => {
     return res.status(400).send("Use a password of at least 8 characters and at most 72 bytes.");
   }
 
-  let client;
   try {
-    if (campus) {
-      client = await db.pool.connect();
-      await client.query("BEGIN");
-      if (!(await tryVerification(client, email, verificationCode))) {
-        await client.query("COMMIT");
-        return res.status(400).send("The verification code is invalid, expired, or has no attempts left.");
-      }
-    }
-    const queryable = client ?? db;
     const hashedPassword = await bcrypt.hash(password, 10);
-    const { rows: [user] } = await queryable.query(
+    const { rows: [user] } = await db.query(
       `INSERT INTO users (id, email, username, full_name, password_hash, role, department, year, is_verified)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [randomUUID(), email, username, fullName, hashedPassword, campus ? "STUDENT" : role || "STUDENT", department, year, campus]
+      [randomUUID(), email, username, fullName, hashedPassword, role || "STUDENT", department, year, false]
     );
-    if (client) await client.query("COMMIT");
 
     const formattedUser = {
       id: user.id,
@@ -66,17 +56,18 @@ router.post("/register", async (req, res) => {
       token
     });
   } catch (err) {
-    if (client) await client.query("ROLLBACK");
     if (err.code === "23505") return res.status(400).send("Email or username already exists");
     res.status(500).send("Server error during registration");
-  } finally {
-    client?.release();
   }
 });
 
 // Login
 router.post("/login", async (req, res) => {
   const { loginId, password, role } = req.body;
+  if (campus && role === "STUDENT") {
+    req.body.email = loginId;
+    return studentSession(req, res, false);
+  }
   if (typeof loginId !== "string" || typeof password !== "string" || !["STUDENT", "ADMIN"].includes(role)) {
     return res.status(400).send("Enter your sign-in details.");
   }

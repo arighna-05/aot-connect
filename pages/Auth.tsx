@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { storageService } from "../services/storageService";
 
-import { login, register, requestVerificationCode } from "../services/api";
+import { login, register, startCampusSignup } from "../services/api";
 import { User, UserRole, Department, Year } from "../types";
 import {
   School,
@@ -136,10 +136,10 @@ const handleLogin = async (e: React.FormEvent) => {
     setIsLoading(true);
     if (campus) {
       try {
-        await requestVerificationCode(formData.email);
+        await startCampusSignup(formData.email, formData.password);
         setSignupStep('VERIFICATION');
       } catch (error) {
-        setGlobalError(error instanceof Error ? error.message : 'Could not send verification email.');
+        setGlobalError(error instanceof Error ? error.message : 'Could not send the verification link.');
       } finally {
         setIsLoading(false);
       }
@@ -177,7 +177,6 @@ const handleLogin = async (e: React.FormEvent) => {
         fullName: formData.fullName,
         password: formData.password,
         role: !campus && formData.email.startsWith('admin') ? UserRole.ADMIN : UserRole.STUDENT,
-        verificationCode: inputCode.trim(),
         department: formData.department,
         year: formData.year,
         isAnonymous: formData.isAnonymous
@@ -279,7 +278,7 @@ const handleLogin = async (e: React.FormEvent) => {
 
               <div>
                 <label className="block text-sm font-bold text-slate-300 mb-1">
-                  Email or Username
+                  {campus && userType === 'STUDENT' ? 'Campus email' : 'Email or username'}
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -508,11 +507,11 @@ const handleLogin = async (e: React.FormEvent) => {
                     </div>
                     <h3 className="text-xl font-bold text-white mb-2">Verify your email</h3>
                     <p className="text-sm text-slate-400">
-                        We sent a 6-digit code to <span className="text-white font-medium block mt-1">{formData.email}</span>
+                        {campus ? "Open the verification link sent to" : "We sent a 6-digit code to"} <span className="text-white font-medium block mt-1">{formData.email}</span>
                     </p>
                   </div>
 
-                  <div>
+                  {!campus && <div>
                      <label className="block text-xs font-bold text-slate-300 uppercase tracking-wide mb-2 text-center">Verification Code</label>
                      <div className="relative max-w-xs mx-auto">
                         <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -532,14 +531,14 @@ const handleLogin = async (e: React.FormEvent) => {
                      <p className="text-xs text-center text-slate-500 mt-3">
                         Didn't receive it? Check the browser alert (simulation).
                      </p>
-                  </div>
+                  </div>}
 
                   <button
                     type="submit"
-                    disabled={isLoading || inputCode.length !== 6}
+                    disabled={isLoading || (!campus && inputCode.length !== 6)}
                     className="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-bold text-white bg-green-600 hover:bg-green-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all disabled:opacity-70 disabled:cursor-not-allowed hover:shadow-lg"
                   >
-                    {isLoading ? <Loader2 className="animate-spin h-5 w-5" /> : 'Verify & Create Account'}
+                    {isLoading ? <Loader2 className="animate-spin h-5 w-5" /> : campus ? 'I verified my email' : 'Verify & Create Account'}
                   </button>
 
                   <button 
