@@ -68,7 +68,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   useEffect(() => {
     if (currentUser) {
-      connectSocket(currentUser.id);
+      connectSocket();
       loadChats();
     }
   }, [currentUser]);
@@ -76,7 +76,6 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
   useEffect(() => {
     if (activeChat) {
       loadMessages(activeChat.id);
-      socket.emit('join_room', activeChat.id);
     }
 
     const handleReceiveMessage = (payload: { chatId?: string; message?: Parameters<typeof api.normalizeChatMessage>[0] }) => {
@@ -167,12 +166,6 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       // Update local state immediately for better UX
       setMessages(prev => prev.some(message => message.id === sentMessage.id) ? prev : [...prev, sentMessage]);
       
-      // Emit via socket for real-time
-      socket.emit('send_message', {
-        chatId: activeChat.id,
-        message: sentMessage
-      });
-
       setNewMessage('');
       setAttachments([]);
       setShowEmojiPicker(false);

@@ -11,7 +11,8 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
 
-const app = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1" ? undefined : initializeApp(firebaseConfig);
+const hosted = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1" || import.meta.env.VITE_AOT_CAMPUS === "1";
+const app = hosted ? undefined : initializeApp(firebaseConfig);
 export const auth = app && getAuth(app);
 export const db = app && getFirestore(app);
 export default app;

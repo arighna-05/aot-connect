@@ -5,10 +5,11 @@ import {
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { disconnectSocket } from "./socket";
 import { Chat, ChatMessage, User, UserRole, Department, Year } from "../types";
 
-const preview = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1";
-const API_URL = import.meta.env.VITE_API_URL || (preview ? "" : "http://localhost:5001");
+const hosted = import.meta.env.VITE_AOT_PRIVATE_PREVIEW === "1" || import.meta.env.VITE_AOT_CAMPUS === "1";
+const API_URL = import.meta.env.VITE_API_URL || (hosted ? "" : "http://localhost:5001");
 
 async function apiRequest(path: string, method = "GET", body?: any, responseType: "json" | "text" = "json") {
   const token = localStorage.getItem("aot_token");
@@ -35,6 +36,7 @@ const checkDomain = (email: string) => {
 };
 
 // AUTH
+export const startCampusSignup = (email: string, password: string) => apiRequest("/auth/verification", "POST", { email, password });
 export const register = async (data: any) => {
   return apiRequest("/auth/register", "POST", data);
 };
@@ -44,6 +46,7 @@ export const login = async (data: any) => {
 };
 
 export const logout = async () => {
+  disconnectSocket();
   try {
     if (auth) await auth.signOut();
     localStorage.removeItem("aot_token");

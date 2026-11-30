@@ -3,36 +3,32 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../db");
+const { randomUUID } = require("node:crypto");
+const { normalizeCampusEmail, startSignup, studentSession } = require("../campusIdentity");
+
+const campus = process.env.AOT_CAMPUS === "1";
+if (campus) router.post("/verification", startSignup);
 
 // Register
 router.post("/register", async (req, res) => {
-  const { email, username, fullName, password, role, department, year } = req.body;
-
-  if (!email || !password || !username || !fullName) {
-    return res.status(400).send("Missing required fields");
+  if (campus) return studentSession(req, res, true);
+  const { email: rawEmail, username, fullName, password, role, department, year } = req.body;
+  const email = normalizeCampusEmail(rawEmail);
+  if (!email || ![username, fullName, password].every(value => typeof value === "string" && value.trim())) {
+    return res.status(400).send("Enter a valid campus email and complete the required fields.");
   }
-
-  // Validate email domain
-  if (!email.endsWith("@aot.edu.in") && email !== "admin@aot.edu.in") {
-    return res.status(400).send("Invalid email domain. Must be @aot.edu.in");
+  if (password.length < 8 || Buffer.byteLength(password) > 72) {
+    return res.status(400).send("Use a password of at least 8 characters and at most 72 bytes.");
   }
 
   try {
-    const userExists = await db.query("SELECT * FROM users WHERE email = $1 OR username = $2", [email, username]);
-    if (userExists.rows.length > 0) {
-      return res.status(400).send("Email or username already exists");
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
-    const userId = "u-" + Date.now();
-
-    const newUser = await db.query(
-      `INSERT INTO users (id, email, username, full_name, password_hash, role, department, year) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [userId, email, username, fullName, hashedPassword, role || 'STUDENT', department, year]
+    const { rows: [user] } = await db.query(
+      `INSERT INTO users (id, email, username, full_name, password_hash, role, department, year, is_verified)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [randomUUID(), email, username, fullName, hashedPassword, role || "STUDENT", department, year, false]
     );
 
-    const user = newUser.rows[0];
     const formattedUser = {
       id: user.id,
       email: user.email,
@@ -45,7 +41,7 @@ router.post("/register", async (req, res) => {
       following: [],
       followers: [],
       interests: [],
-      isVerified: false,
+      isVerified: user.is_verified,
       isAnonymous: false
     };
 
@@ -60,7 +56,7 @@ router.post("/register", async (req, res) => {
       token
     });
   } catch (err) {
-    console.error(err);
+    if (err.code === "23505") return res.status(400).send("Email or username already exists");
     res.status(500).send("Server error during registration");
   }
 });
@@ -68,6 +64,13 @@ router.post("/register", async (req, res) => {
 // Login
 router.post("/login", async (req, res) => {
   const { loginId, password, role } = req.body;
+  if (campus && role === "STUDENT") {
+    req.body.email = loginId;
+    return studentSession(req, res, false);
+  }
+  if (typeof loginId !== "string" || typeof password !== "string" || !["STUDENT", "ADMIN"].includes(role)) {
+    return res.status(400).send("Enter your sign-in details.");
+  }
 
   try {
     let userResult;
@@ -75,8 +78,8 @@ router.post("/login", async (req, res) => {
     
     try {
       userResult = await db.query(
-        "SELECT * FROM users WHERE (email = $1 OR username = $1) AND role = $2",
-        [loginId, role]
+        "SELECT * FROM users WHERE (lower(email) = lower($1) OR username = $1) AND role = $2 AND ($3 = false OR is_verified = true)",
+        [loginId.trim(), role, campus]
       );
     } catch (dbErr) {
       console.error("Database connection failed:", dbErr.message);
@@ -85,6 +88,7 @@ router.post("/login", async (req, res) => {
 
     let user;
     if (!userResult || userResult.rows.length === 0) {
+      if (campus) return res.status(dbError ? 503 : 401).send(dbError ? "Sign-in is unavailable." : "Invalid or unverified account.");
       // Demo Fallback
       if (loginId === "student@aot.edu.in" && password === "password123" && role === "STUDENT") {
         user = {
