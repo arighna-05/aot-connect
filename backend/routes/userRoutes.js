@@ -2,8 +2,8 @@ const express = require("express");
 const router = express.Router();
 const db = require("../db");
 
-// Return sample directory entries in the isolated preview.
-if (process.env.AOT_PRIVATE_PREVIEW === "1") {
+// Return only display fields from the hosted directory.
+if (process.env.AOT_PRIVATE_PREVIEW === "1" || process.env.AOT_CAMPUS === "1") {
   router.get("/", async (_req, res) => {
     try {
       const { rows } = await db.query(

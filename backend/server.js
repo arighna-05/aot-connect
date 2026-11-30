@@ -2,6 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const http = require("http");
 const path = require("node:path");
+const { requireSession, verifySession } = require("./session");
 const { createPreviewAccess } = require("./previewAccess");
 require("dotenv").config();
 
@@ -11,6 +12,8 @@ const postRoutes = require("./routes/postRoutes");
 const communityRoutes = require("./routes/communityRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 
+const campus = process.env.AOT_CAMPUS === "1";
+if (campus && process.env.AOT_PRIVATE_PREVIEW === "1") throw new Error("Choose one deployment mode");
 const preview = process.env.AOT_PRIVATE_PREVIEW === "1"
   ? createPreviewAccess(process.env.PREVIEW_PASSWORD)
   : null;
@@ -20,47 +23,50 @@ const server = http.createServer(app);
 const io = require("socket.io")(server, {
   ...(preview
     ? { allowRequest: (req, callback) => callback(null, preview.isSignedIn(req)) }
-    : { cors: { origin: "*", methods: ["GET", "POST"] } })
+    : campus ? {} : { cors: { origin: "*", methods: ["GET", "POST"] } })
 });
 
-if (!preview) app.use(cors());
+if (!preview && !campus) app.use(cors());
 app.use(express.json());
 
-// Socket.io Logic
-io.on("connection", (socket) => {
-  console.log("A user connected:", socket.id);
-
-  socket.on("join_room", (chatId) => {
-    socket.join(chatId);
-    console.log(`User joined room: ${chatId}`);
-  });
-
-  socket.on("send_message", (data) => {
-    // Data should include chatId, senderId, content, etc.
-    io.to(data.chatId).emit("receive_message", data);
-  });
-
-  socket.on("disconnect", () => {
-    console.log("User disconnected:", socket.id);
-  });
+app.set("chatSocket", io);
+io.use((socket, next) => {
+  const session = verifySession(socket.handshake.auth.token);
+  if (!session) return next(new Error("Sign in to use live messaging"));
+  socket.data.session = session;
+  next();
+});
+io.on("connection", socket => {
+  const { id, exp } = socket.data.session;
+  socket.join(`user:${id}`);
+  const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, exp * 1000 - Date.now()));
+  socket.once("disconnect", () => clearTimeout(expiry));
 });
 
 // Health Check
-if (!preview) app.get("/", (req, res) => {
+if (!preview && !campus) app.get("/", (req, res) => {
   res.send("AOT Connect Backend is running!");
 });
 
 // Routes
 app.use("/auth", authRoutes);
-app.use("/users", userRoutes);
-app.use("/posts", postRoutes);
-app.use("/communities", communityRoutes);
+for (const [path, router] of [["/users", userRoutes], ["/posts", postRoutes], ["/communities", communityRoutes]]) {
+  if (campus) app.use(path, requireSession);
+  app.use(path, router);
+}
 app.use("/chats", chatRoutes);
 
 
-if (preview) app.use(express.static(path.join(__dirname, "..", "dist")));
+if (preview || campus) app.use(express.static(path.join(__dirname, "..", "dist")));
 
 async function start() {
+  if (campus) {
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.RESEND_API_KEY || !process.env.CAMPUS_EMAIL_FROM) {
+      throw new Error("Set the campus signing secret and verification email configuration");
+    }
+    const { rows: [schema] } = await require("./db").query("SELECT to_regclass('public.email_verification_codes') AS verification");
+    if (!schema.verification) throw new Error("Apply the campus email verification migration first");
+  }
   if (preview) {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
       throw new Error("Set a fresh JWT_SECRET for the preview");
@@ -72,6 +78,6 @@ async function start() {
 }
 
 start().catch(() => {
-  console.error("Startup failed. Check the preview secrets and the dedicated preview database.");
+  console.error("Startup failed. Check the deployment configuration and database schema.");
   process.exit(1);
 });

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { storageService } from "../services/storageService";
 
-import { login, register } from "../services/api";
+import { login, register, requestVerificationCode } from "../services/api";
 import { User, UserRole, Department, Year } from "../types";
 import {
   School,
@@ -30,6 +30,7 @@ interface AuthPageProps {
 }
 
 export default function AuthPage({ onAuthSuccess }: AuthPageProps) {
+  const campus = import.meta.env.VITE_AOT_CAMPUS === "1";
   const [isLogin, setIsLogin] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [globalError, setGlobalError] = useState('');
@@ -133,8 +134,17 @@ const handleLogin = async (e: React.FormEvent) => {
     if (!validateSignupDetails()) return;
     
     setIsLoading(true);
-    // Simulate sending email
-    // await new Promise(resolve => setTimeout(resolve, 1000));
+    if (campus) {
+      try {
+        await requestVerificationCode(formData.email);
+        setSignupStep('VERIFICATION');
+      } catch (error) {
+        setGlobalError(error instanceof Error ? error.message : 'Could not send verification email.');
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
     
     // Generate 6 digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
@@ -153,7 +163,7 @@ const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setGlobalError('');
 
-    if (inputCode !== verificationCode) {
+    if (!campus && inputCode !== verificationCode) {
         setGlobalError('Invalid verification code. Please try again.');
         return;
     }
@@ -166,7 +176,8 @@ const handleLogin = async (e: React.FormEvent) => {
         username: formData.username,
         fullName: formData.fullName,
         password: formData.password,
-        role: formData.email.startsWith('admin') ? UserRole.ADMIN : UserRole.STUDENT,
+        role: !campus && formData.email.startsWith('admin') ? UserRole.ADMIN : UserRole.STUDENT,
+        verificationCode: inputCode.trim(),
         department: formData.department,
         year: formData.year,
         isAnonymous: formData.isAnonymous
@@ -544,7 +555,7 @@ const handleLogin = async (e: React.FormEvent) => {
           )}
 
           {/* Quick Demo */}
-          {isLogin && (
+          {isLogin && !campus && (
             <div className="mt-6">
               <button
                   type="button"
