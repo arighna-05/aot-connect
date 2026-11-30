@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User, Community, Post, Attachment, Poll, UserRole } from '../types';
 import { storageService } from '../services/storageService';
+import * as api from '../services/api';
 import PostCard from '../components/PostCard';
 import CreatePostModal from '../components/CreatePostModal';
 import { 
@@ -149,6 +150,20 @@ const CommunityCard: React.FC<CommunityCardProps> = ({ c, isMember, onAction, on
 
 export default function Communities({ user }: CommunitiesProps) {
   const [allCommunities, setAllCommunities] = useState<Community[]>([]);
+  const [joinedIds, setJoinedIds] = useState<string[]>(user.joinedCommunityIds || []);
+  const [communityError, setCommunityError] = useState('');
+  const loadCommunities = async () => {
+    try {
+      const rows = await api.getCommunities();
+      setAllCommunities(rows.map((c: any) => ({
+        id: c.id, name: c.name, description: c.description, type: c.type,
+        category: c.category, icon: c.icon_url, bannerUrl: c.banner_url,
+        memberCount: c.member_count || 0, rules: c.rules || [], isPrivate: c.is_private
+      })));
+      setJoinedIds(rows.filter((c: any) => c.is_member).map((c: any) => c.id));
+      setCommunityError('');
+    } catch (error) { console.error(error); setCommunityError('Unable to load communities.'); }
+  };
   const [activeCommunity, setActiveCommunity] = useState<Community | null>(null);
   const [activeTab, setActiveTab] = useState<'YOURS' | 'EXPLORE'>('YOURS');
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,27 +187,33 @@ export default function Communities({ user }: CommunitiesProps) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Fetch communities respecting visibility rules
-    const communities = storageService.getCommunities(user);
-    setAllCommunities(communities);
-
-    // Initial User Map
-    const allUsers = storageService.getUsers();
-    const map = allUsers.reduce((acc, u) => ({...acc, [u.id]: u}), {} as Record<string, User>);
-    setUsersMap(map);
-  }, [user]);
+    void loadCommunities();
+    void api.getStudentDirectory().then((rows: any[]) => {
+      const map = rows.reduce((acc, u) => {
+        acc[u.id] = {
+          id: u.id, fullName: u.full_name, username: u.username,
+          department: u.department, year: u.year, role: u.role,
+          avatarUrl: u.avatar_url, isVerified: u.is_verified,
+          email: '', isAnonymous: false, interests: [], joinedCommunityIds: [],
+          followers: [], following: []
+        } as User;
+        return acc;
+      }, {} as Record<string, User>);
+      setUsersMap(map);
+    }).catch(console.error);
+  }, [user.id]);
 
   // Deep Link Handling
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const commId = params.get('id');
     if (commId) {
-        const comm = storageService.getCommunityById(commId);
+        const comm = allCommunities.find(c => c.id === commId);
         if (comm) {
             setActiveCommunity(comm);
         }
     }
-  }, [location.search]);
+  }, [location.search, allCommunities]);
 
   useEffect(() => {
       if (activeCommunity) {
@@ -221,19 +242,17 @@ export default function Communities({ user }: CommunitiesProps) {
   };
 
 
-  const handleJoin = (id: string, e?: React.MouseEvent) => {
+  const handleJoin = async (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    storageService.joinCommunity(user.id, id);
-    // Refresh to update global user state
-    window.location.reload(); 
+    try { await api.joinCommunity(user.id, id); await loadCommunities(); }
+    catch (error) { console.error(error); alert('Unable to join community.'); }
   };
-  
-  const handleLeave = (id: string, e?: React.MouseEvent) => {
-      e?.stopPropagation();
-      if (confirm("Are you sure you want to leave this community?")) {
-          storageService.leaveCommunity(user.id, id);
-          window.location.reload();
-      }
+
+  const handleLeave = async (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!confirm("Are you sure you want to leave this community?")) return;
+    try { await api.leaveCommunity(user.id, id); await loadCommunities(); }
+    catch (error) { console.error(error); alert('Unable to leave community.'); }
   };
 
   const handleOpenModal = (tab: 'TEXT' | 'MEDIA' | 'LINK' | 'POLL' = 'TEXT') => {
@@ -242,27 +261,13 @@ export default function Communities({ user }: CommunitiesProps) {
   };
 
   const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-       if (e.target.files && e.target.files[0] && activeCommunity) {
-           const file = e.target.files[0];
-           try {
-               const base64 = await storageService.fileToBase64(file);
-               const communities = storageService.getCommunities();
-               const target = communities.find(c => c.id === activeCommunity.id);
-               if (target) {
-                   target.bannerUrl = base64;
-                   localStorage.setItem('aot_communities', JSON.stringify(communities));
-                   setActiveCommunity({...activeCommunity, bannerUrl: base64});
-                   setAllCommunities(storageService.getCommunities(user));
-               }
-           } catch (err) {
-               console.error(err);
-           }
-       }
+    e.target.value = '';
+    alert('Community banner uploads are unavailable until secure media storage is configured.');
   };
 
-  const handleFollow = (targetId: string) => {
-      storageService.toggleFollow(user.id, targetId);
-      window.location.reload();
+  const handleFollow = async (targetId: string) => {
+    try { await storageService.toggleFollow(user.id, targetId); }
+    catch (error) { console.error(error); alert('Unable to follow student.'); }
   };
 
   const navigateToCommunity = (c: Community) => {
@@ -275,7 +280,7 @@ export default function Communities({ user }: CommunitiesProps) {
   };
 
   // Categorize Communities
-  const myCommunities = allCommunities.filter(c => user.joinedCommunityIds?.includes(c.id));
+  const myCommunities = allCommunities.filter(c => joinedIds.includes(c.id));
   const academicCommunities = allCommunities.filter(c => c.category === 'ACADEMIC' && c.type === 'PUBLIC_DEPT');
   const interestCommunities = allCommunities.filter(c => c.category === 'INTEREST');
   
@@ -298,7 +303,7 @@ export default function Communities({ user }: CommunitiesProps) {
 
   // --- COMMUNITY PAGE VIEW ---
   if (activeCommunity) {
-      const isMember = user.joinedCommunityIds?.includes(activeCommunity.id) || false;
+      const isMember = joinedIds.includes(activeCommunity.id) || false;
       const isRestricted = activeCommunity.type === 'RESTRICTED_YEAR';
       const isCommon = activeCommunity.type === 'COMMON';
       const isPublicDept = activeCommunity.type === 'PUBLIC_DEPT';
@@ -742,7 +747,7 @@ export default function Communities({ user }: CommunitiesProps) {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                         {filterList(academicCommunities).map(c => {
-                             const isMember = user.joinedCommunityIds?.includes(c.id) || false;
+                             const isMember = joinedIds.includes(c.id) || false;
                              return (
                                 <CommunityCard 
                                     key={c.id} 
@@ -768,8 +773,8 @@ export default function Communities({ user }: CommunitiesProps) {
                              <CommunityCard 
                                 key={c.id} 
                                 c={c} 
-                                isMember={user.joinedCommunityIds?.includes(c.id) || false}
-                                onAction={() => user.joinedCommunityIds?.includes(c.id) ? navigateToCommunity(c) : handleJoin(c.id)}
+                                isMember={joinedIds.includes(c.id) || false}
+                                onAction={() => joinedIds.includes(c.id) ? navigateToCommunity(c) : handleJoin(c.id)}
                                 onCardClick={() => navigateToCommunity(c)}
                              />
                         ))}

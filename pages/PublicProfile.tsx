@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { User, ChatStatus, UserRole, Post } from '../types';
 import { storageService } from '../services/storageService';
+import { getUserProfile, getStudentDirectory, getNetwork, startChat, getUserChats } from '../services/api';
 import { 
   UserCircle, MessageCircle, BookOpen, Check, ArrowLeft, 
   Shield, MapPin, Calendar, Users, Hash, FileText, Search, GraduationCap,
@@ -30,63 +31,79 @@ export default function PublicProfile({ currentUser }: PublicProfileProps) {
   const [activeModal, setActiveModal] = useState<'FOLLOWERS' | 'FOLLOWING' | null>(null);
 
   useEffect(() => {
-    if (userId) {
-      if (userId === currentUser.id) {
-          navigate('/profile');
-          return;
-      }
-      const user = storageService.getUserById(userId);
-      setProfileUser(user || null);
-      
-      if (user) {
-          const chat = storageService.getChatBetweenUsers(currentUser.id, user.id);
-          setChatStatus(chat ? chat.status : null);
-          setUserPosts(storageService.getUserPosts(user.id));
-          setCommunities(storageService.getCommunities().filter(c => user.joinedCommunityIds.includes(c.id)));
-          
-          // Suggestions logic (simple random for now)
-          const allUsers = storageService.getUsers();
-          // Safe check for following array
-          const myFollowing = currentUser.following || [];
-          const suggestions = allUsers.filter(u => u.id !== currentUser.id && u.id !== user.id && !myFollowing.includes(u.id)).slice(0, 3);
-          setWhoToFollow(suggestions);
+    let cancelled = false;
+    async function loadProfile() {
+      if (!userId) { setLoading(false); return; }
+      if (userId === currentUser.id) { navigate('/profile'); return; }
+      setLoading(true);
+      try {
+        const [raw, network, directory, posts] = await Promise.all([
+          getUserProfile(userId),
+          getNetwork(userId),
+          getStudentDirectory(),
+          storageService.getUserPostsAsync(userId)
+        ]);
+        if (cancelled) return;
+        const profile = {
+          id: raw.id,
+          username: raw.username,
+          fullName: raw.full_name,
+          role: raw.role,
+          department: raw.department,
+          year: raw.year,
+          bio: raw.bio,
+          interests: raw.interests || [],
+          avatarUrl: raw.avatar_url,
+          bannerUrl: raw.banner_url,
+          pronouns: raw.pronouns,
+          isVerified: raw.is_verified,
+          isAnonymous: false,
+          joinedCommunityIds: [],
+          following: network.following.map((u: any) => u.id),
+          followers: network.followers.map((u: any) => u.id)
+        } as User;
+        setProfileUser(profile);
+        setUserPosts(posts);
+        setCommunities([]);
+        const following = currentUser.following || [];
+        setWhoToFollow(directory
+          .filter((u: any) => u.id !== currentUser.id && u.id !== userId && !following.includes(u.id))
+          .slice(0, 3)
+          .map((u: any) => ({
+            id: u.id, username: u.username, fullName: u.full_name,
+            role: u.role, department: u.department, year: u.year,
+            avatarUrl: u.avatar_url, isVerified: u.is_verified,
+            isAnonymous: false, joinedCommunityIds: [], following: [], followers: [], interests: []
+          } as User)));
+      } catch (error) {
+        console.error('Could not load student profile', error);
+        if (!cancelled) setProfileUser(null);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
-    setLoading(false);
+    void loadProfile();
+    return () => { cancelled = true; };
   }, [userId, currentUser.id, navigate]);
 
-  useEffect(() => {
-    // Listener for profile updates (e.g. anonymity change) to refresh posts view
-    const handleUpdate = () => {
-        if (profileUser) {
-             // Re-fetch posts to apply new anonymity filters if needed
-             setUserPosts(storageService.getUserPosts(profileUser.id));
-        }
-    };
 
-    window.addEventListener('profile-updated', handleUpdate);
-    return () => {
-        window.removeEventListener('profile-updated', handleUpdate);
+  const handleMessage = async () => {
+    if (!profileUser) return;
+    try {
+      const chat = await startChat(currentUser.id, profileUser.id);
+      setChatStatus(chat.status);
+      navigate('/messages');
+    } catch (error) {
+      console.error(error);
+      alert('Unable to start a message request.');
     }
-  }, [profileUser]);
-
-  const handleMessage = () => {
-      if (!profileUser) return;
-      
-      if (chatStatus === ChatStatus.ACCEPTED || chatStatus === ChatStatus.PENDING) {
-          navigate('/messages');
-      } else {
-          storageService.createChatRequest(currentUser.id, profileUser.id);
-          setChatStatus(ChatStatus.PENDING);
-          alert('Message request sent!');
-      }
   };
 
-  const handleFollow = (targetId?: string) => {
+  const handleFollow = async (targetId?: string) => {
       const idToFollow = targetId || profileUser?.id;
       if (!idToFollow) return;
-      storageService.toggleFollow(currentUser.id, idToFollow);
-      window.location.reload();
+      try { await storageService.toggleFollow(currentUser.id, idToFollow); window.location.reload(); }
+      catch (error) { console.error(error); alert('Could not update follow.'); }
   };
 
   const handleTagClick = (tag: string) => {
@@ -153,7 +170,7 @@ export default function PublicProfile({ currentUser }: PublicProfileProps) {
                                     currentUser={currentUser}
                                     authorDetails={profileUser}
                                     onUpdate={() => {
-                                        setUserPosts(storageService.getUserPosts(profileUser.id));
+                                        void storageService.getUserPostsAsync(profileUser.id).then(setUserPosts).catch(console.error);
                                     }}
                                     onTagClick={handleTagClick}
                                 />

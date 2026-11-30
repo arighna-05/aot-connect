@@ -8,35 +8,58 @@ const userRoutes = require("./routes/userRoutes");
 const postRoutes = require("./routes/postRoutes");
 const communityRoutes = require("./routes/communityRoutes");
 const chatRoutes = require("./routes/chatRoutes");
+const { authenticate } = require("./middleware/auth");
 
 const app = express();
 const server = http.createServer(app);
-const io = require("socket.io")(server, {
-  cors: {
-    origin: "*", // Adjust this for production
-    methods: ["GET", "POST"]
+const jwt = require("jsonwebtoken");
+const db = require("./db");
+
+const allowedOrigins = (process.env.FRONTEND_ORIGIN || "http://localhost:3000")
+  .split(",").map(origin => origin.trim()).filter(Boolean);
+const corsOptions = { origin: allowedOrigins, methods: ["GET", "POST", "PUT", "DELETE"] };
+const io = require("socket.io")(server, { cors: corsOptions });
+app.set("io", io);
+
+app.use(cors(corsOptions));
+app.use(express.json({ limit: "1mb" }));
+
+// Socket connections and room membership are authenticated server-side.
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!token) return next(new Error("Authentication required"));
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    if (!payload.id) throw new Error("Invalid identity");
+    socket.data.userId = payload.id;
+    next();
+  } catch (_) {
+    next(new Error("Invalid or expired authentication token"));
   }
 });
 
-app.use(cors());
-app.use(express.json());
-
-// Socket.io Logic
 io.on("connection", (socket) => {
-  console.log("A user connected:", socket.id);
+  socket.join(`user-${socket.data.userId}`);
 
-  socket.on("join_room", (chatId) => {
-    socket.join(chatId);
-    console.log(`User joined room: ${chatId}`);
+  socket.on("join_room", async (chatId) => {
+    if (typeof chatId !== "string") return;
+    // User notification rooms cannot be joined on behalf of another user.
+    if (chatId.startsWith("user-")) return;
+    try {
+      const access = await db.query(
+        "SELECT 1 FROM chat_participants WHERE chat_id = $1 AND user_id = $2",
+        [chatId, socket.data.userId]
+      );
+      if (access.rows.length) socket.join(chatId);
+    } catch (error) {
+      console.error("Room authorization failed:", error);
+    }
   });
 
-  socket.on("send_message", (data) => {
-    // Data should include chatId, senderId, content, etc.
-    io.to(data.chatId).emit("receive_message", data);
-  });
-
-  socket.on("disconnect", () => {
-    console.log("User disconnected:", socket.id);
+  // The REST endpoint is responsible for saving messages.
+  // Clients cannot broadcast arbitrary message payloads or impersonate senders.
+  socket.on("send_message", () => {
+    socket.emit("socket_error", "Send messages through the authenticated REST API");
   });
 });
 
@@ -47,10 +70,10 @@ app.get("/", (req, res) => {
 
 // Routes
 app.use("/auth", authRoutes);
-app.use("/users", userRoutes);
-app.use("/posts", postRoutes);
-app.use("/communities", communityRoutes);
-app.use("/chats", chatRoutes);
+app.use("/users", authenticate, userRoutes);
+app.use("/posts", authenticate, postRoutes);
+app.use("/communities", authenticate, communityRoutes);
+app.use("/chats", authenticate, chatRoutes);
 
 
 const PORT = process.env.PORT || 5001;

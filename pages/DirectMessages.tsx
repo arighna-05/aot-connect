@@ -19,7 +19,17 @@ interface DirectMessagesProps {
 // Simple highlighter component
 const Highlight = ({ text, highlight }: { text: string, highlight: string }) => {
   if (!highlight.trim()) return <>{text}</>;
-  const parts = text.split(new RegExp(`(${highlight})`, 'gi'));
+  const parts: string[] = [];
+  const lowerText = text.toLowerCase();
+  const needle = highlight.toLowerCase();
+  let cursor = 0;
+  while (cursor < text.length) {
+    const found = lowerText.indexOf(needle, cursor);
+    if (found === -1) { parts.push(text.slice(cursor)); break; }
+    if (found > cursor) parts.push(text.slice(cursor, found));
+    parts.push(text.slice(found, found + needle.length));
+    cursor = found + needle.length;
+  }
   return (
     <>
       {parts.map((part, i) => 
@@ -53,11 +63,13 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
       try {
         const userChats = await api.getUserChats(currentUser.id);
         setChats(userChats);
-        
-        // Fetch users from API instead of storageService if possible
-        // For now, keep storageService.getUsers() for the search list 
-        // until we have a proper backend users list route
-        setAllUsers(storageService.getUsers());
+        const directory = await api.getStudentDirectory();
+        setAllUsers(directory.map((u: any) => ({
+          id: u.id, fullName: u.full_name, username: u.username, role: u.role,
+          department: u.department, year: u.year, avatarUrl: u.avatar_url,
+          isVerified: u.is_verified, isAnonymous: false,
+          email: '', interests: [], joinedCommunityIds: [], followers: [], following: []
+        } as User)));
 
         if (!activeChat && userChats.length > 0) {
           setActiveChat(userChats[0]);
@@ -83,7 +95,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
     }
 
     const handleReceiveMessage = (message: any) => {
-      if (activeChat && message.chat_id === activeChat.id) {
+      if (activeChat && message.chatId === activeChat.id) {
         setMessages(prev => {
           if (prev.some(m => m.id === message.id)) return prev;
           return [...prev, message];
@@ -93,9 +105,11 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
     };
 
     socket.on('receive_message', handleReceiveMessage);
+    socket.on('chat_updated', loadChats);
 
     return () => {
       socket.off('receive_message', handleReceiveMessage);
+      socket.off('chat_updated', loadChats);
     };
   }, [activeChat]);
 
@@ -153,35 +167,31 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeChat) return;
-    if (!newMessage.trim() && attachments.length === 0) return;
+    if (!newMessage.trim()) return;
 
     try {
       const messageData = {
         chatId: activeChat.id,
         senderId: currentUser.id,
         content: newMessage.trim(),
-        attachments: attachments.length > 0 ? attachments : undefined
+        attachments: undefined
       };
 
       const sentMessage = await api.sendChatMessage(messageData);
       
       // Update local state immediately for better UX
-      setMessages(prev => [...prev, sentMessage]);
+      setMessages(prev => prev.some(m => m.id === sentMessage.id) ? prev : [...prev, sentMessage]);
       
-      // Emit via socket for real-time
-      socket.emit('send_message', {
-        chatId: activeChat.id,
-        message: sentMessage
-      });
+      // The server broadcasts the saved message to authenticated participants.
 
       setNewMessage('');
       setAttachments([]);
-      setShowEmojiPicker(false);
       
       // Refresh chat list to update last message
       loadChats();
     } catch (error) {
       console.error('Failed to send message:', error);
+      alert('Message could not be sent. Please try again.');
     }
   };
 
@@ -216,7 +226,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
 
   const getOtherParticipant = (chat: Chat) => {
       const otherId = getOtherParticipantId(chat);
-      const localUser = storageService.getUserById(otherId);
+      const localUser = allUsers.find(u => u.id === otherId);
       if (localUser) return localUser;
       
       // Fallback to info provided by backend in the Chat object
@@ -663,7 +673,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                         <div className="flex gap-1 mb-1">
                                             <button 
                                                 type="button" 
-                                                onClick={() => imageInputRef.current?.click()}
+                                                onClick={() => alert('Image attachments will be available after secure uploads are configured.')}
                                                 className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800 rounded-full transition-colors"
                                                 title="Upload Image"
                                             >
@@ -671,7 +681,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                             </button>
                                             <button 
                                                 type="button" 
-                                                onClick={() => fileInputRef.current?.click()}
+                                                onClick={() => alert('File attachments will be available after secure uploads are configured.')}
                                                 className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800 rounded-full transition-colors"
                                                 title="Upload Document"
                                             >
@@ -691,7 +701,7 @@ export default function DirectMessages({ currentUser }: DirectMessagesProps) {
                                         
                                         <button 
                                             type="submit" 
-                                            disabled={!newMessage.trim() && attachments.length === 0} 
+                                            disabled={!newMessage.trim()} 
                                             className="bg-blue-600 text-white p-3.5 rounded-full hover:bg-blue-500 shadow-sm transition-all disabled:opacity-50 disabled:scale-95 flex-shrink-0 mb-0.5"
                                         >
                                             <Send size={20} className={newMessage.trim() || attachments.length > 0 ? "ml-0.5" : ""} />

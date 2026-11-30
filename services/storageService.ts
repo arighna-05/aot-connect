@@ -418,18 +418,18 @@ export const storageService = {
         timestamp: new Date(p.created_at).getTime(),
         likes: p.likes || 0,
         dislikes: p.dislikes || 0,
-        likedBy: [],
-        dislikedBy: [],
+        likedBy: p.liked_by || [],
+        dislikedBy: p.liked_by || [],
         comments: [],
         isAnonymousPost: p.is_anonymous_post,
         postType: p.post_type,
         tags: p.tags || [],
         views: p.views || 0,
-        bookmarkedBy: []
+        bookmarkedBy: p.bookmarked_by || []
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getHomeFeed(user); // Fallback to local
+      throw err; // Do not silently show device-local demo posts
     }
   },
 
@@ -449,18 +449,18 @@ export const storageService = {
         timestamp: new Date(p.created_at).getTime(),
         likes: p.likes || 0,
         dislikes: p.dislikes || 0,
-        likedBy: [],
-        dislikedBy: [],
+        likedBy: p.liked_by || [],
+        dislikedBy: p.liked_by || [],
         comments: [],
         isAnonymousPost: p.is_anonymous_post,
         postType: p.post_type,
         tags: p.tags || [],
         views: p.views || 0,
-        bookmarkedBy: []
+        bookmarkedBy: p.bookmarked_by || []
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getPosts(communityId);
+      throw err; // Database is authoritative for shared posts
     }
   },
 
@@ -482,18 +482,18 @@ export const storageService = {
         timestamp: new Date(p.created_at).getTime(),
         likes: p.likes || 0,
         dislikes: p.dislikes || 0,
-        likedBy: [],
-        dislikedBy: [],
+        likedBy: p.liked_by || [],
+        dislikedBy: p.liked_by || [],
         comments: [],
         isAnonymousPost: p.is_anonymous_post,
         postType: p.post_type,
         tags: p.tags || [],
         views: p.views || 0,
-        bookmarkedBy: []
+        bookmarkedBy: p.bookmarked_by || []
       }));
     } catch (err) {
       console.error(err);
-      return storageService.getUserPosts(userId);
+      throw err;
     }
   },
 
@@ -501,165 +501,66 @@ export const storageService = {
 
   createPost: async (post: Post) => {
     const { createPost } = require("./api");
-    try {
-      await createPost({
-        id: post.id,
-        communityId: post.communityId,
-        authorId: post.authorId,
-        title: post.title || '',
-        content: post.content,
-        postType: post.postType || 'DEFAULT',
-        isAnonymousPost: post.isAnonymousPost || false,
-        tags: post.tags || []
-      });
-    } catch (err) {
-      console.error("Failed to persist post to backend", err);
-    }
-
-    // Fallback/Local cache
-    const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    post.title = post.title || '';
-    post.likedBy = [];
-    post.dislikedBy = [];
-    post.likes = 0;
-    post.dislikes = 0;
-    post.views = 0;
-    post.bookmarkedBy = [];
-    post.tags = post.tags || [];
-    post.postType = post.postType || 'DEFAULT';
-    
-    allPosts.unshift(post);
-    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
+    // Do not create a local-only post if the database request fails.
+    return createPost({
+      communityId: post.communityId,
+      title: post.title || "",
+      content: post.content,
+      postType: post.postType || "DEFAULT",
+      isAnonymousPost: post.isAnonymousPost || false,
+      tags: post.tags || []
+    });
   },
 
-
-  deletePost: (postId: string) => {
-    let allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    allPosts = allPosts.filter(p => p.id !== postId);
-    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
+  deletePost: async (postId: string) => {
+    const { deletePostRemote } = require("./api");
+    await deletePostRemote(postId);
   },
 
-  addComment: (postId: string, comment: Comment) => {
-    const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    const postIndex = allPosts.findIndex(p => p.id === postId);
-    if (postIndex !== -1) {
-        const post = allPosts[postIndex];
-        if (!post.comments) post.comments = [];
-        
-        // Init extended fields
-        comment.likes = 0;
-        comment.likedBy = [];
-        comment.replies = [];
-        
-        post.comments.push(comment);
-        allPosts[postIndex] = post;
-        localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-    }
+  addComment: async (postId: string, comment: Comment) => {
+    const { addComment } = require("./api");
+    await addComment(postId, { content: comment.content });
   },
 
   getCommentsAsync: async (postId: string): Promise<Comment[]> => {
-      const { getComments } = require("./api");
-      try {
-          const comments = await getComments(postId);
-          return comments.map((c: any) => ({
-              id: c.id,
-              postId: c.post_id,
-              authorId: c.author_id,
-              authorName: c.author_name,
-              authorAvatar: c.author_avatar,
-              content: c.content,
-              timestamp: new Date(c.created_at).getTime(),
-              likes: c.likes_count || 0,
-              likedBy: [],
-              replies: []
-          }));
-      } catch (err) {
-          console.error(err);
-          return [];
-      }
+    const { getComments } = require("./api");
+    const comments = await getComments(postId);
+    return comments.map((c: any) => ({
+      id: c.id,
+      postId: c.post_id,
+      parentCommentId: c.parent_comment_id || undefined,
+      authorId: c.author_id,
+      authorName: c.author_name || "Unknown Student",
+      authorAvatar: c.author_avatar,
+      content: c.content,
+      timestamp: new Date(c.created_at).getTime(),
+      likes: c.likes_count || 0,
+      likedBy: [],
+      replies: []
+    }));
   },
 
   addCommentAsync: async (postId: string, comment: Partial<Comment>) => {
-      const { addComment } = require("./api");
-      try {
-          await addComment(postId, {
-              authorId: comment.authorId,
-              content: comment.content,
-              parentCommentId: comment.parentCommentId
-          });
-      } catch (err) {
-          console.error(err);
-      }
+    const { addComment } = require("./api");
+    return addComment(postId, {
+      content: comment.content,
+      parentCommentId: comment.parentCommentId
+    });
   },
 
-
-  addReply: (postId: string, parentCommentId: string, reply: Comment) => {
-      const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-      const postIndex = allPosts.findIndex(p => p.id === postId);
-      if (postIndex !== -1) {
-          const post = allPosts[postIndex];
-          const parent = post.comments.find(c => c.id === parentCommentId);
-          if (parent) {
-              if (!parent.replies) parent.replies = [];
-              // Init extended fields
-              reply.likes = 0;
-              reply.likedBy = [];
-              reply.replies = [];
-              parent.replies.push(reply);
-              allPosts[postIndex] = post;
-              localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-          }
-      }
+  addReply: async (postId: string, parentCommentId: string, reply: Comment) => {
+    const { addComment } = require("./api");
+    await addComment(postId, { content: reply.content, parentCommentId });
   },
 
-  deleteComment: (postId: string, commentId: string) => {
-    const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    const postIndex = allPosts.findIndex(p => p.id === postId);
-    if (postIndex !== -1) {
-        const post = allPosts[postIndex];
-        if (post.comments) {
-            // Filter top level
-            const originalLength = post.comments.length;
-            post.comments = post.comments.filter(c => c.id !== commentId);
-            
-            // If not found in top level, check replies
-            if (post.comments.length === originalLength) {
-                post.comments.forEach(c => {
-                    if (c.replies) {
-                        c.replies = c.replies.filter(r => r.id !== commentId);
-                    }
-                });
-            }
-
-            allPosts[postIndex] = post;
-            localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-        }
-    }
+  deleteComment: async (postId: string, commentId: string) => {
+    const { deleteCommentRemote } = require("./api");
+    await deleteCommentRemote(postId, commentId);
   },
-  
-  updateComment: (postId: string, commentId: string, newContent: string) => {
-      const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-      const postIndex = allPosts.findIndex(p => p.id === postId);
-      if (postIndex !== -1) {
-          const post = allPosts[postIndex];
-          // Search in top level
-          let target = post.comments.find(c => c.id === commentId);
-          if (!target) {
-              // Search in replies
-              for (const c of post.comments) {
-                  if (c.replies) {
-                      target = c.replies.find(r => r.id === commentId);
-                      if (target) break;
-                  }
-              }
-          }
-          
-          if (target) {
-              target.content = newContent;
-              allPosts[postIndex] = post;
-              localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-          }
-      }
+
+  updateComment: async (postId: string, commentId: string, newContent: string) => {
+    const { updateCommentRemote } = require("./api");
+    await updateCommentRemote(postId, commentId, newContent);
   },
 
   toggleCommentLike: (postId: string, commentId: string, userId: string) => {
@@ -754,76 +655,23 @@ export const storageService = {
 
 
   toggleFollow: async (currentUserId: string, targetUserId: string) => {
-    const { toggleFollow } = require("./api");
-    try {
-        await toggleFollow(targetUserId, currentUserId);
-    } catch (err) {
-        console.error("Failed to toggle follow on backend", err);
-    }
-
-    const users = storageService.getUsers(); 
-    const currentUserIdx = users.findIndex(u => u.id === currentUserId);
-    const targetUserIdx = users.findIndex(u => u.id === targetUserId);
-
-    if (currentUserIdx === -1 || targetUserIdx === -1) return;
-
-    const currentUser = { ...users[currentUserIdx] };
-    const targetUser = { ...users[targetUserIdx] };
-
-    if (!currentUser.following) currentUser.following = [];
-    if (!targetUser.followers) targetUser.followers = [];
-
-    const isFollowing = currentUser.following.includes(targetUserId);
-
-    if (isFollowing) {
-        currentUser.following = currentUser.following.filter(id => id !== targetUserId);
-        targetUser.followers = targetUser.followers.filter(id => id !== currentUserId);
-    } else {
-        if (!currentUser.following.includes(targetUserId)) {
-            currentUser.following.push(targetUserId);
-        }
-        if (!targetUser.followers.includes(currentUserId)) {
-            targetUser.followers.push(currentUserId);
-        }
-    }
-
-    users[currentUserIdx] = currentUser;
-    users[targetUserIdx] = targetUser;
-    
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
-    
-    const sessionUser = storageService.getCurrentUser();
-    if (sessionUser && sessionUser.id === currentUserId) {
-        storageService.setCurrentUser(currentUser);
+    const { toggleFollow, getNetwork } = require("./api");
+    await toggleFollow(targetUserId, currentUserId);
+    const network = await getNetwork(currentUserId);
+    const current = storageService.getCurrentUser();
+    if (current && current.id === currentUserId) {
+      storageService.setCurrentUser({
+        ...current,
+        following: network.following.map((u: any) => u.id),
+        followers: network.followers.map((u: any) => u.id)
+      });
     }
   },
 
-
-  toggleBookmark: async (postId: string, userId: string) => {
+  toggleBookmark: async (postId: string, userId: string, isBookmarked = false) => {
     const { interactWithPost } = require("./api");
-    const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-    const postIndex = allPosts.findIndex(p => p.id === postId);
-    if (postIndex !== -1) {
-        const post = allPosts[postIndex];
-        if (!post.bookmarkedBy) post.bookmarkedBy = [];
-        
-        const isBookmarked = post.bookmarkedBy.includes(userId);
-        try {
-            await interactWithPost(postId, userId, isBookmarked ? 'UNBOOKMARK' : 'BOOKMARK');
-        } catch (err) {
-            console.error(err);
-        }
-
-        if (isBookmarked) {
-            post.bookmarkedBy = post.bookmarkedBy.filter(id => id !== userId);
-        } else {
-            post.bookmarkedBy.push(userId);
-        }
-        allPosts[postIndex] = post;
-        localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-    }
+    await interactWithPost(postId, userId, isBookmarked ? "UNBOOKMARK" : "BOOKMARK");
   },
-
 
   incrementViews: (postId: string) => {
     const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
@@ -850,83 +698,15 @@ export const storageService = {
        return getRestrictedCommunityId(dept, year);
   },
 
-  toggleLike: async (postId: string, userId: string) => {
-      const { interactWithPost } = require("./api");
-      const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-      const postIndex = allPosts.findIndex(p => p.id === postId);
-      if (postIndex !== -1) {
-          const post = allPosts[postIndex];
-          if (!post.likedBy) post.likedBy = [];
-          if (!post.dislikedBy) post.dislikedBy = [];
-          
-          if (typeof post.likes !== 'number') post.likes = 0;
-          if (typeof post.dislikes !== 'number') post.dislikes = 0;
-
-          const alreadyLiked = post.likedBy.includes(userId);
-          const alreadyDisliked = post.dislikedBy.includes(userId);
-
-          try {
-              await interactWithPost(postId, userId, alreadyLiked ? 'UNLIKE' : 'LIKE');
-          } catch (err) {
-              console.error(err);
-          }
-
-          if (alreadyLiked) {
-              post.likedBy = post.likedBy.filter(id => id !== userId);
-              post.likes = Math.max(0, post.likes - 1);
-          } else {
-              post.likedBy.push(userId);
-              post.likes++;
-              if (alreadyDisliked) {
-                  post.dislikedBy = post.dislikedBy.filter(id => id !== userId);
-                  post.dislikes = Math.max(0, post.dislikes - 1);
-              }
-          }
-          
-          allPosts[postIndex] = post;
-          localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-      }
+  toggleLike: async (postId: string, userId: string, isLiked = false) => {
+    const { interactWithPost } = require("./api");
+    await interactWithPost(postId, userId, isLiked ? "UNLIKE" : "LIKE");
   },
 
-
-  toggleDislike: async (postId: string, userId: string) => {
-      const { interactWithPost } = require("./api");
-      const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];
-      const postIndex = allPosts.findIndex(p => p.id === postId);
-      if (postIndex !== -1) {
-          const post = allPosts[postIndex];
-          if (!post.likedBy) post.likedBy = [];
-          if (!post.dislikedBy) post.dislikedBy = [];
-
-          if (typeof post.likes !== 'number') post.likes = 0;
-          if (typeof post.dislikes !== 'number') post.dislikes = 0;
-
-          const alreadyDisliked = post.dislikedBy.includes(userId);
-          const alreadyLiked = post.likedBy.includes(userId);
-
-          try {
-              await interactWithPost(postId, userId, alreadyDisliked ? 'UNDISLIKE' : 'DISLIKE');
-          } catch (err) {
-              console.error(err);
-          }
-
-          if (alreadyDisliked) {
-              post.dislikedBy = post.dislikedBy.filter(id => id !== userId);
-              post.dislikes = Math.max(0, post.dislikes - 1);
-          } else {
-              post.dislikedBy.push(userId);
-              post.dislikes++;
-              if (alreadyLiked) {
-                  post.likedBy = post.likedBy.filter(id => id !== userId);
-                  post.likes = Math.max(0, post.likes - 1);
-              }
-          }
-
-          allPosts[postIndex] = post;
-          localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(allPosts));
-      }
+  toggleDislike: async (postId: string, userId: string, isDisliked = false) => {
+    const { interactWithPost } = require("./api");
+    await interactWithPost(postId, userId, isDisliked ? "UNDISLIKE" : "DISLIKE");
   },
-
 
   votePoll: (postId: string, optionId: string) => {
       const allPosts = JSON.parse(localStorage.getItem(STORAGE_KEYS.POSTS) || '[]') as Post[];

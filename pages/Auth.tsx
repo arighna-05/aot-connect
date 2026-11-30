@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { storageService } from "../services/storageService";
 
-import { login, register } from "../services/api";
+import { login, register, requestVerification } from "../services/api";
 import { User, UserRole, Department, Year } from "../types";
 import {
   School,
@@ -44,7 +44,6 @@ export default function AuthPage({ onAuthSuccess }: AuthPageProps) {
 
   // Signup State
   const [signupStep, setSignupStep] = useState<'DETAILS' | 'VERIFICATION'>('DETAILS');
-  const [verificationCode, setVerificationCode] = useState('');
   const [inputCode, setInputCode] = useState('');
 
   const [formData, setFormData] = useState({
@@ -133,30 +132,19 @@ const handleLogin = async (e: React.FormEvent) => {
     if (!validateSignupDetails()) return;
     
     setIsLoading(true);
-    // Simulate sending email
-    // await new Promise(resolve => setTimeout(resolve, 1000));
-    
-    // Generate 6 digit code
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    setVerificationCode(code);
-    
-    setIsLoading(false);
-    setSignupStep('VERIFICATION');
-    
-    // SIMULATION ALERT
-    setTimeout(() => {
-        alert(`[SIMULATION] Email sent to ${formData.email}\nYour verification code is: ${code}`);
-    }, 500);
+    try {
+      await requestVerification(formData.email.trim());
+      setSignupStep('VERIFICATION');
+    } catch (error: any) {
+      setGlobalError(error.message || 'Could not send verification email.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleVerifyAndRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setGlobalError('');
-
-    if (inputCode !== verificationCode) {
-        setGlobalError('Invalid verification code. Please try again.');
-        return;
-    }
 
     setIsLoading(true);
 
@@ -166,7 +154,7 @@ const handleLogin = async (e: React.FormEvent) => {
         username: formData.username,
         fullName: formData.fullName,
         password: formData.password,
-        role: formData.email.startsWith('admin') ? UserRole.ADMIN : UserRole.STUDENT,
+        verificationCode: inputCode,
         department: formData.department,
         year: formData.year,
         isAnonymous: formData.isAnonymous
@@ -181,26 +169,6 @@ const handleLogin = async (e: React.FormEvent) => {
     }
   };
 
-  const handleBypass = async () => {
-    setIsLoading(true);
-    setGlobalError('');
-
-    try {
-      const response = await login({
-        loginId: userType === 'ADMIN' ? "admin@aot.edu.in" : "student@aot.edu.in",
-        password: userType === 'ADMIN' ? "admin123" : "password123", 
-        role: userType
-      });
-
-      storageService.setCurrentUser(response.user, response.token);
-      onAuthSuccess();
-    } catch (error: any) {
-      console.error(error);
-      setGlobalError("Demo login failed. Try again.");
-    }
-
-    setIsLoading(false);
-  };
 
 
 
@@ -541,25 +509,6 @@ const handleLogin = async (e: React.FormEvent) => {
                 </form>
               )}
             </>
-          )}
-
-          {/* Quick Demo */}
-          {isLogin && (
-            <div className="mt-6">
-              <button
-                  type="button"
-                  onClick={handleBypass}
-                  disabled={isLoading}
-                  className={`w-full flex items-center justify-center gap-2 py-3 px-4 border rounded-xl shadow-sm text-sm font-bold transition-colors disabled:opacity-70 disabled:cursor-not-allowed ${
-                      userType === 'ADMIN'
-                      ? 'border-indigo-900 text-indigo-400 bg-indigo-900/10 hover:bg-indigo-900/20'
-                      : 'border-blue-900 text-blue-400 bg-blue-900/10 hover:bg-blue-900/20'
-                  }`}
-              >
-                  {isLoading ? <Loader2 className="animate-spin h-4 w-4" /> : <Zap className="h-4 w-4 fill-current" />}
-                  {userType === 'ADMIN' ? 'Quick Admin Demo Access' : 'Quick Student Demo Access'}
-              </button>
-            </div>
           )}
 
           <div className="mt-8">

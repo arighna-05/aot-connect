@@ -24,6 +24,21 @@ interface PostCardProps {
 
 export default function PostCard({ post, currentUser, authorDetails, onUpdate, readOnly = false, onTagClick }: PostCardProps) {
   const [showComments, setShowComments] = useState(false);
+  const [remoteComments, setRemoteComments] = useState<Comment[]>([]);
+  const [commentError, setCommentError] = useState('');
+  const loadComments = async () => {
+    try {
+      const comments = await storageService.getCommentsAsync(post.id);
+      const roots = comments.filter(c => !c.parentCommentId);
+      const children = comments.filter(c => c.parentCommentId);
+      setRemoteComments(roots.map(c => ({ ...c, replies: children.filter(reply => reply.parentCommentId === c.id) })));
+      setCommentError('');
+    } catch (error) {
+      console.error(error);
+      setCommentError('Unable to load comments.');
+    }
+  };
+  useEffect(() => { if (showComments) void loadComments(); }, [showComments, post.id]);
   const [commentInput, setCommentInput] = useState('');
   const [showMenu, setShowMenu] = useState(false);
   const [animateLike, setAnimateLike] = useState(false);
@@ -47,9 +62,9 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
     // Increment view count handled elsewhere or backend
   }, []);
 
-  const handleLike = () => {
+  const handleLike = async () => {
       if (readOnly) return;
-      storageService.toggleLike(post.id, currentUser.id);
+      try { await storageService.toggleLike(post.id, currentUser.id, isLiked); } catch (error) { console.error(error); alert('Could not update like.'); return; }
       if (!isLiked) {
           setAnimateLike(true);
           setTimeout(() => setAnimateLike(false), 500); 
@@ -57,9 +72,9 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleDislike = () => {
+  const handleDislike = async () => {
       if (readOnly) return;
-      storageService.toggleDislike(post.id, currentUser.id);
+      try { await storageService.toggleDislike(post.id, currentUser.id, isDisliked); } catch (error) { console.error(error); alert('Could not update dislike.'); return; }
       if (!isDisliked) {
           setAnimateDislike(true);
           setTimeout(() => setAnimateDislike(false), 500);
@@ -67,14 +82,14 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleBookmark = () => {
-      storageService.toggleBookmark(post.id, currentUser.id);
+  const handleBookmark = async () => {
+      try { await storageService.toggleBookmark(post.id, currentUser.id, isBookmarked); } catch (error) { console.error(error); alert('Could not update bookmark.'); return; }
       onUpdate();
   };
 
-  const handleFollow = () => {
+  const handleFollow = async () => {
       if (readOnly) return;
-      storageService.toggleFollow(currentUser.id, post.authorId);
+      try { await storageService.toggleFollow(currentUser.id, post.authorId); } catch (error) { console.error(error); alert('Could not update follow.'); return; }
       onUpdate();
   };
 
@@ -84,17 +99,16 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
       onUpdate();
   };
 
-  const handleDeletePost = (e?: React.MouseEvent) => {
+  const handleDeletePost = async (e?: React.MouseEvent) => {
       if (e) e.stopPropagation();
       setShowMenu(false);
       
       if (window.confirm("Are you sure you want to delete this post?")) {
-          storageService.deletePost(post.id);
-          onUpdate();
+          try { await storageService.deletePost(post.id); onUpdate(); } catch (error) { console.error(error); alert('Could not delete post.'); }
       }
   };
 
-  const handleCommentSubmit = () => {
+  const handleCommentSubmit = async () => {
       if (readOnly) return;
       if (!commentInput.trim()) return;
       const newComment: Comment = {
@@ -107,13 +121,11 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
           likedBy: [],
           replies: []
       };
-      storageService.addComment(post.id, newComment);
-      setCommentInput('');
-      onUpdate();
+      try { await storageService.addComment(post.id, newComment); setCommentInput(''); await loadComments(); onUpdate(); } catch (error) { console.error(error); alert('Could not post comment.'); return; }
       if (!showComments) setShowComments(true);
   };
 
-  const handleReplySubmit = (parentCommentId: string) => {
+  const handleReplySubmit = async (parentCommentId: string) => {
       if (readOnly) return;
       if (!replyInput.trim()) return;
       const reply: Comment = {
@@ -126,24 +138,25 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
           likedBy: [],
           replies: []
       };
-      storageService.addReply(post.id, parentCommentId, reply);
+      try { await storageService.addReply(post.id, parentCommentId, reply); } catch (error) { console.error(error); alert('Could not post reply.'); return; }
       setReplyInput('');
       setReplyingTo(null);
+      await loadComments();
       onUpdate();
   };
 
-  const handleEditSubmit = (commentId: string) => {
+  const handleEditSubmit = async (commentId: string) => {
       if (!editInput.trim()) return;
-      storageService.updateComment(post.id, commentId, editInput);
+      try { await storageService.updateComment(post.id, commentId, editInput); } catch (error) { console.error(error); alert('Could not edit comment.'); return; }
       setEditingCommentId(null);
       setEditInput('');
+      await loadComments();
       onUpdate();
   };
 
-  const handleDeleteComment = (commentId: string) => {
+  const handleDeleteComment = async (commentId: string) => {
       if (window.confirm("Are you sure you want to delete this comment?")) {
-          storageService.deleteComment(post.id, commentId);
-          onUpdate();
+          try { await storageService.deleteComment(post.id, commentId); await loadComments(); onUpdate(); } catch (error) { console.error(error); alert('Could not delete comment.'); }
       }
   };
 
@@ -582,7 +595,7 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${showComments ? 'text-blue-400 bg-blue-900/20' : 'text-slate-400 hover:bg-slate-800'}`}
                         >
                             <MessageSquare size={18} />
-                            <span>{post.comments?.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0) || 0} Comments</span>
+                            <span>{showComments ? remoteComments.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0) : 'View'} Comments</span>
                         </button>
 
                          {/* Share */}
@@ -644,12 +657,13 @@ export default function PostCard({ post, currentUser, authorDetails, onUpdate, r
                 )}
 
                 <div className="space-y-2">
-                    {post.comments?.length === 0 && (
+                    {commentError && <p role="alert" className="text-sm text-red-400">{commentError}</p>}
+                    {remoteComments.length === 0 && !commentError && (
                         <div className="text-center py-4">
                             <p className="text-sm text-slate-500">No comments yet. Be the first to share your thoughts!</p>
                         </div>
                     )}
-                    {post.comments?.map(comment => renderComment(comment))}
+                    {remoteComments.map(comment => renderComment(comment))}
                 </div>
             </div>
         )}

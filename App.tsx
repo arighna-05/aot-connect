@@ -19,7 +19,7 @@ import Layout from './components/Layout';
 import { auth, db } from './services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { logout } from './services/api';
+import { logout, getAuthenticatedSession } from './services/api';
 
 const ProtectedRoute = ({ children }: { children?: React.ReactNode }) => {
   const user = storageService.getCurrentUser();
@@ -27,6 +27,9 @@ const ProtectedRoute = ({ children }: { children?: React.ReactNode }) => {
 
   if (!user) {
     return <Navigate to="/auth" replace />;
+  }
+  if (location.pathname === '/admin' && user.role !== UserRole.ADMIN) {
+    return <Navigate to="/" replace />;
   }
 
   if (!user.department && user.role !== UserRole.ADMIN && location.pathname !== '/setup') {
@@ -37,14 +40,33 @@ const ProtectedRoute = ({ children }: { children?: React.ReactNode }) => {
 };
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(storageService.getCurrentUser());
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {
-    // Rely on storageService for the current user session
-    const user = storageService.getCurrentUser();
-    setCurrentUser(user);
-    setIsInitializing(false);
+    let cancelled = false;
+    const restoreSession = async () => {
+      const token = localStorage.getItem('aot_token');
+      if (!token) { if (!cancelled) setIsInitializing(false); return; }
+      try {
+        const verifiedUser = await getAuthenticatedSession();
+        if (!cancelled) {
+          storageService.setCurrentUser(verifiedUser, token);
+          setCurrentUser(verifiedUser);
+        }
+      } catch (error) {
+        console.warn('Session verification failed', error);
+        if (!cancelled) {
+          localStorage.removeItem('aot_token');
+          localStorage.removeItem('aot_current_user');
+          setCurrentUser(null);
+        }
+      } finally {
+        if (!cancelled) setIsInitializing(false);
+      }
+    };
+    void restoreSession();
+    return () => { cancelled = true; };
   }, []);
 
   const refreshUser = () => {
