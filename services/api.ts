@@ -5,11 +5,11 @@ import {
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import { User, UserRole, Department, Year } from "../types";
+import { Chat, User, UserRole, Department, Year } from "../types";
 
 const API_URL = "http://localhost:5001";
 
-async function apiRequest(path: string, method = "GET", body?: any) {
+async function apiRequest(path: string, method = "GET", body?: any, responseType: "json" | "text" = "json") {
   const token = localStorage.getItem("aot_token");
   const response = await fetch(`${API_URL}${path}`, {
     method,
@@ -25,7 +25,7 @@ async function apiRequest(path: string, method = "GET", body?: any) {
     throw new Error(errorText || "API request failed");
   }
 
-  return response.json();
+  return responseType === "text" ? response.text() : response.json();
 }
 
 // Helper to check domain
@@ -96,10 +96,32 @@ export const leaveCommunity = (userId: string, communityId: string) => apiReques
 
 // USERS & NETWORK
 export const getNetwork = (id: string) => apiRequest(`/users/${id}/network`);
-export const toggleFollow = (targetId: string, userId: string) => apiRequest(`/users/${targetId}/follow`, "POST", { userId });
+export const toggleFollow = async (targetId: string, userId: string) => {
+  const result = await apiRequest(`/users/${targetId}/follow`, "POST", { userId }, "text");
+  window.dispatchEvent(new Event("aot-network-updated"));
+  return result;
+};
 
 // CHATS
-export const getUserChats = (userId: string) => apiRequest(`/chats/user/${userId}`);
+export const getUserChats = async (userId: string): Promise<Chat[]> => {
+  const chats = await apiRequest(`/chats/user/${userId}`);
+  return chats.map((chat: Chat & {
+    participant_ids?: string[];
+    initiator_id?: string;
+    updated_at?: string;
+    last_message_content?: string;
+    last_message_time?: string;
+  }) => ({
+    ...chat,
+    participantIds: chat.participantIds ?? chat.participant_ids ?? [],
+    initiatorId: chat.initiatorId ?? chat.initiator_id ?? "",
+    updatedAt: chat.updatedAt ?? Date.parse(chat.updated_at ?? ""),
+    lastMessage: chat.lastMessage ?? (chat.last_message_content != null ? {
+      content: chat.last_message_content,
+      timestamp: Date.parse(chat.last_message_time ?? chat.updated_at ?? ""),
+    } : undefined),
+  }));
+};
 export const getChatMessages = (chatId: string) => apiRequest(`/chats/${chatId}/messages`);
 export const startChat = (user1Id: string, user2Id: string) => apiRequest("/chats", "POST", { user1Id, user2Id });
 export const sendChatMessage = (data: { chatId: string, senderId: string, content: string, attachments?: any[] }) => 

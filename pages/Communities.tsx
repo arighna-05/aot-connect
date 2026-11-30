@@ -261,8 +261,9 @@ export default function Communities({ user }: CommunitiesProps) {
   };
 
   const handleFollow = (targetId: string) => {
-      storageService.toggleFollow(user.id, targetId);
-      window.location.reload();
+      void storageService.toggleFollow(user.id, targetId).catch(error => {
+        console.error("Failed to update follow status:", error);
+      });
   };
 
   const navigateToCommunity = (c: Community) => {

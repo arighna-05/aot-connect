@@ -754,12 +754,8 @@ export const storageService = {
 
 
   toggleFollow: async (currentUserId: string, targetUserId: string) => {
-    const { toggleFollow } = require("./api");
-    try {
-        await toggleFollow(targetUserId, currentUserId);
-    } catch (err) {
-        console.error("Failed to toggle follow on backend", err);
-    }
+    const { toggleFollow } = await import("./api");
+    const result = await toggleFollow(targetUserId, currentUserId);
 
     const users = storageService.getUsers(); 
     const currentUserIdx = users.findIndex(u => u.id === currentUserId);
@@ -773,7 +769,7 @@ export const storageService = {
     if (!currentUser.following) currentUser.following = [];
     if (!targetUser.followers) targetUser.followers = [];
 
-    const isFollowing = currentUser.following.includes(targetUserId);
+    const isFollowing = result === "Unfollowed";
 
     if (isFollowing) {
         currentUser.following = currentUser.following.filter(id => id !== targetUserId);
