@@ -39,6 +39,8 @@ export const register = async (data: any) => {
   return apiRequest("/auth/register", "POST", data);
 };
 
+export const getAuthenticatedSession = () => apiRequest("/auth/me");
+
 export const login = async (data: any) => {
   return apiRequest("/auth/login", "POST", data);
 };
@@ -54,7 +56,7 @@ export const logout = async () => {
 
 // USERS
 export const getStudentDirectory = () => apiRequest("/users");
-export const getUserProfile = (id: string) => apiRequest(`/users/${id}`);
+export const getUserProfile = (id: string) => apiRequest(`/users/${encodeURIComponent(id)}`);
 export const updateUserProfile = (id: string, data: Partial<User>) =>
   apiRequest(`/users/${encodeURIComponent(id)}`, "PUT", data);
 
@@ -82,7 +84,7 @@ export const toggleFollow = (targetId: string, userId: string) => apiRequest(`/u
 // CHATS
 export const getUserChats = (userId: string) => apiRequest(`/chats/user/${userId}`);
 export const getChatMessages = (chatId: string) => apiRequest(`/chats/${chatId}/messages`);
-export const startChat = (user1Id: string, user2Id: string) => apiRequest("/chats", "POST", { user1Id, user2Id });
+export const startChat = (_user1Id: string, user2Id: string) => apiRequest("/chats", "POST", { user2Id });
 export const sendChatMessage = (data: { chatId: string, senderId: string, content: string, attachments?: any[] }) => 
   apiRequest("/chats/messages", "POST", data);
 export const updateChatStatus = (chatId: string, status: string) => 
