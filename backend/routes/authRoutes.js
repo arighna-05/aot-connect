@@ -3,8 +3,40 @@ const router = express.Router();
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const db = require("../db");
+const { authenticate } = require("../middleware/auth");
 const { randomUUID } = require("crypto");
 const { normalizeEmail, validCollegeEmail, sendCode, matchesCode } = require("../services/verification");
+
+// Verify the current session against the database instead of trusting cached browser data.
+router.get("/me", authenticate, async (req, res) => {
+  try {
+    const result = await db.query(
+      "SELECT id, email, username, full_name, role, department, year, bio, interests, avatar_url, banner_url, is_verified FROM users WHERE id = $1",
+      [req.user.id]
+    );
+    if (!result.rows.length || !result.rows[0].is_verified) {
+      return res.status(401).json({ error: "Session is no longer valid" });
+    }
+    const u = result.rows[0];
+    const [membership, following, followers] = await Promise.all([
+      db.query("SELECT community_id FROM community_members WHERE user_id = $1", [u.id]),
+      db.query("SELECT following_id FROM follows WHERE follower_id = $1", [u.id]),
+      db.query("SELECT follower_id FROM follows WHERE following_id = $1", [u.id])
+    ]);
+    res.json({
+      id: u.id, email: u.email, username: u.username, fullName: u.full_name,
+      role: u.role, department: u.department, year: u.year, bio: u.bio,
+      interests: u.interests || [], avatarUrl: u.avatar_url, bannerUrl: u.banner_url,
+      isVerified: u.is_verified, isAnonymous: false,
+      joinedCommunityIds: membership.rows.map(x => x.community_id),
+      following: following.rows.map(x => x.following_id),
+      followers: followers.rows.map(x => x.follower_id)
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Unable to verify session" });
+  }
+});
 
 // Send a one-time verification code to an approved college email address.
 router.post("/request-verification", async (req, res) => {
@@ -110,7 +142,8 @@ router.post("/register", async (req, res) => {
 
 // Login
 router.post("/login", async (req, res) => {
-  const { loginId, password, role } = req.body;
+  const { loginId, password, role } = req.body || {};
+  if (typeof loginId !== "string" || typeof password !== "string" || !["STUDENT", "ADMIN"].includes(role)) return res.status(400).json({ error: "Invalid login request" });
 
   try {
     const userResult = await db.query(
@@ -121,7 +154,7 @@ router.post("/login", async (req, res) => {
       return res.status(401).send("Invalid credentials");
     }
     const user = userResult.rows[0];
-    if (!user.password_hash || !await bcrypt.compare(password, user.password_hash)) {
+    if (!user.is_verified || !user.password_hash || !await bcrypt.compare(password, user.password_hash)) {
       return res.status(401).send("Invalid credentials");
     }
 
